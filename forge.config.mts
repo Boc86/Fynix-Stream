@@ -10,6 +10,11 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    // Ship the vendored Vyla server (with node_modules) OUTSIDE the asar — it's a plain
+    // Node app run via ELECTRON_RUN_AS_NODE. Staged clean (no data/, no .env) by
+    // scripts/prepare-vyla.mjs so no dev keys/secrets ever ship.
+    // electron-packager copies the path into resources/<basename> → resources/vyla-api-source
+    extraResource: ['.vyla-stage/vyla-api-source'],
   },
   rebuildConfig: {},
   makers: [
@@ -42,11 +47,13 @@ const config: ForgeConfig = {
         },
       ],
     }),
-    // Fuses are used to enable/disable various Electron functionality
+    // Fuses are used to enable/disable certain Electron functionality
     // at package time, before code signing the application
     new FusesPlugin({
       version: FuseVersion.V1,
-      [FuseV1Options.RunAsNode]: false,
+      // RunAsNode MUST stay true: the Vyla child process is spawned as
+      // `process.execPath server.js` with ELECTRON_RUN_AS_NODE=1 (plan Risk 8).
+      [FuseV1Options.RunAsNode]: true,
       [FuseV1Options.EnableCookieEncryption]: true,
       [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
       [FuseV1Options.EnableNodeCliInspectArguments]: false,

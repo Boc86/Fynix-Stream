@@ -3,7 +3,7 @@
     "target": "ESNext",
     "module": "preserve",
     "moduleResolution": "bundler",
-    "paths": { "@/*": ["./src/renderer/*"] },
+    "paths": { "@/*": ["./src/renderer/*"], "@shared/*": ["./src/shared/*"] },
     "jsx": "react-jsx",
     "allowJs": true,
     "skipLibCheck": true,

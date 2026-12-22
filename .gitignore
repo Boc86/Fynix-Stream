@@ -147,3 +147,5 @@ out/
 
 # Fynix Stream: vendored Vyla runtime data (api_keys.db) — never commit
 vendor/vyla-api-source/data/
+# Fynix Stream: clean staging copy of the vendor tree for packaging (built by prepare-vyla)
+.vyla-stage/

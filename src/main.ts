@@ -1,11 +1,16 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import { registerIpc } from './main/ipc';
+import { closeSettingsDb, initSettingsDb } from './main/services/settings';
+import { startVyla, stopVyla } from './main/services/vyla';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
   app.quit();
 }
+
+let mainWindow: BrowserWindow | null = null;
 
 function createWindow() {
   // Design canvas is 1920x1080 logical; scale up for 4K TVs.
@@ -29,6 +34,17 @@ function createWindow() {
   });
 
   win.once('ready-to-show', () => win.show());
+  mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  // Dev-only: surface renderer console output in the terminal for debugging/verification.
+  if (!app.isPackaged) {
+    win.webContents.on('console-message', (_e, ...rest: unknown[]) => {
+      console.log('[renderer]', ...rest.map(String));
+    });
+  }
 
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     win.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
@@ -38,10 +54,20 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Settings KV must exist before anything reads settings (IPC, vyla provisioning).
+  initSettingsDb(path.join(app.getPath('userData'), 'app.db'));
+  registerIpc(() => mainWindow);
   createWindow();
+  // Vyla child starts in the background; UI degrades gracefully until it's ready.
+  startVyla().catch((e) => console.error('[main] vyla start failed (non-fatal):', e));
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  stopVyla();
+  closeSettingsDb();
 });
 
 app.on('window-all-closed', () => {

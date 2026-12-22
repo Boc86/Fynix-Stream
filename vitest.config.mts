@@ -8,7 +8,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: { '@': path.resolve(rootDir, 'src/renderer') },
+    alias: { '@': path.resolve(rootDir, 'src/renderer'), '@shared': path.resolve(rootDir, 'src/shared') },
   },
   test: {
     environment: 'jsdom',
