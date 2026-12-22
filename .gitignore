@@ -144,3 +144,6 @@ vite.config.ts.timestamp-*
 
 # Electron-Forge
 out/
+
+# Fynix Stream: vendored Vyla runtime data (api_keys.db) — never commit
+vendor/vyla-api-source/data/
