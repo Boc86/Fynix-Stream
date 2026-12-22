@@ -3,6 +3,8 @@
     "target": "ESNext",
     "module": "preserve",
     "moduleResolution": "bundler",
+    "paths": { "@/*": ["./src/renderer/*"] },
+    "jsx": "react-jsx",
     "allowJs": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
