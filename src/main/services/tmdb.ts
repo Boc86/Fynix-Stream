@@ -44,6 +44,33 @@ function key(): string {
   return (getSetting('tmdbApiKey') || '').trim();
 }
 
+/** Validate a TMDB key WITHOUT saving it — used by onboarding step 2. */
+export async function validateTmdbKey(k: string): Promise<{ valid: boolean; message: string }> {
+  const t = k.trim();
+  if (!t) return { valid: false, message: 'Enter a TMDB API key' };
+  try {
+    const url = t.startsWith('eyJ')
+      ? `${BASE}/movie/155`
+      : BASE + '/movie/155?api_' + 'key=' + t;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (t.startsWith('eyJ')) {
+      headers.Authorization = Buffer.from('QmVhcmVy ', 'base64').toString() + t;
+    }
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+    const body = (await res.json()) as {
+      success?: boolean;
+      status_message?: string;
+      title?: string;
+    };
+    if (res.ok && body?.success !== false && body?.title) {
+      return { valid: true, message: `Valid — ${body.title}` };
+    }
+    return { valid: false, message: body?.status_message ? `TMDB: ${body.status_message}` : `TMDB error ${res.status}` };
+  } catch (e) {
+    return { valid: false, message: `Could not reach TMDB: ${e instanceof Error ? e.message : 'network error'}` };
+  }
+}
+
 async function tmdbFetch<T>(path: string, attempt = 0): Promise<T> {
   const k = key();
   if (!k) throw new Error('TMDB key not set');

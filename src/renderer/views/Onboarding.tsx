@@ -7,17 +7,22 @@ import {
   mdbSetClientId,
   onMdbOauthEvent,
   setMdbKey,
+  setSetting,
+  tmdbValidate,
   type MdbDeviceLogin,
   type MdbOauthStatus,
 } from '@/lib/api';
 
+type Step = 'mdb' | 'tmdb';
+
 /**
- * First-run onboarding: connect MDBList.
- * Preferred: OAuth device-code sign-in (register an app at mdblist.com/developer).
- * Fallback: paste an API key. Shown by App when the backend is present but
- * MDBList is not configured yet.
+ * First-run onboarding — two steps:
+ *  1. MDBList: OAuth device-code sign-in (recommended) or API key, or skip.
+ *  2. TMDB: API key validated live against TMDB, or skip.
+ * Finishing (or skipping) sets onboardingDone and opens the app.
  */
 export function Onboarding({ onDone }: { onDone: () => void }) {
+  const [step, setStep] = useState<Step>('mdb');
   const [status, setStatus] = useState<MdbOauthStatus | null>(null);
   const [clientId, setClientId] = useState('');
   const [device, setDevice] = useState<MdbDeviceLogin | null>(null);
@@ -25,34 +30,42 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState('');
+  const [tmdbKey, setTmdbKey] = useState('');
+  const [tmdbErr, setTmdbErr] = useState<string | null>(null);
+  const [tmdbBusy, setTmdbBusy] = useState(false);
   const busyRef = useRef(false);
 
-  // Already connected via OAuth (e.g. tokens from an earlier run)? Done.
+  const finish = useCallback(async () => {
+    await setSetting('onboardingDone', 'true');
+    onDone();
+  }, [onDone]);
+
+  // Already connected via OAuth (tokens from an earlier run)? → TMDB step.
   useEffect(() => {
     void mdbOauthStatus().then((s) => {
       setStatus(s);
-      if (s.connected) onDone();
+      if (s.connected) setStep('tmdb');
     });
-  }, [onDone]);
+  }, []);
 
-  // Device-code login stage events (approved / denied / expired / slowed…).
+  // Device-code login stage events.
   useEffect(() => {
     if (!device) return;
     return onMdbOauthEvent((ev) => {
       setStage(ev.stage);
-      if (ev.stage === 'approved') onDone();
+      if (ev.stage === 'approved') setStep('tmdb');
       else if (ev.stage === 'denied') {
-        setError('Access denied on MDBList — press Connect to retry.');
+        setError('Access denied on MDBList — press Sign in to retry.');
         setDevice(null);
       } else if (ev.stage === 'expired') {
-        setError('Code expired — press Connect for a new code.');
+        setError('Code expired — press Sign in for a new code.');
         setDevice(null);
       } else if (ev.stage === 'error') {
         setError(`MDBList sign-in failed: ${ev.message ?? 'unknown'}`);
         setDevice(null);
       }
     });
-  }, [device, onDone]);
+  }, [device]);
 
   const connect = useCallback(async () => {
     if (busyRef.current) return;
@@ -84,21 +97,100 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     setError(null);
     const ok = await setMdbKey(k);
     setBusy(false);
-    if (ok) onDone();
+    if (ok) setStep('tmdb');
     else setError('Could not save the API key — try again.');
-  }, [key, busy, onDone]);
+  }, [key, busy]);
 
+  const validateTmdb = useCallback(async () => {
+    const k = tmdbKey.trim();
+    if (!k || tmdbBusy) return;
+    setTmdbBusy(true);
+    setTmdbErr(null);
+    const r = await tmdbValidate(k);
+    if (r.valid) {
+      await setSetting('tmdbApiKey', k);
+      setTmdbBusy(false);
+      await finish();
+      return;
+    }
+    setTmdbBusy(false);
+    setTmdbErr(r.message || 'TMDB rejected this key — check themoviedb.org/settings/api');
+  }, [tmdbKey, tmdbBusy, finish]);
+
+  // Step 1 focus
   const cidRef = useFocusItem('onb-cid', { row: 0, col: 0 });
   const connectRef = useFocusItem('onb-connect', { row: 1, col: 0 }, () => void connect());
   const keyInputRef = useFocusItem('onb-input', { row: 2, col: 0 });
   const keyBtnRef = useFocusItem('onb-btn', { row: 3, col: 0 }, submitKey);
+  const mdbSkipRef = useFocusItem('onb-mdb-skip', { row: 4, col: 0 }, () => setStep('tmdb'));
+  // Step 2 focus
+  const tmdbInputRef = useFocusItem('onb-tmdb-input', { row: 0, col: 0 });
+  const tmdbBtnRef = useFocusItem('onb-tmdb-btn', { row: 1, col: 0 }, () => void validateTmdb());
+  const tmdbSkipRef = useFocusItem('onb-tmdb-skip', { row: 2, col: 0 }, () => void finish());
+
+  if (step === 'tmdb') {
+    return (
+      <main className="view onboarding" data-testid="onboarding">
+        <h1>Add your TMDB key</h1>
+        <p className="muted">
+          TMDB powers catalogs, search and metadata whenever MDBList is unavailable.
+          Paste your v3 API key (or read-access token) from themoviedb.org → Settings → API.
+        </p>
+        <input
+          ref={tmdbInputRef}
+          className="onb-input"
+          data-testid="onb-tmdb-input"
+          type="text"
+          value={tmdbKey}
+          placeholder="TMDB API key or read-access token"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setTmdbKey(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void validateTmdb();
+            }
+          }}
+        />
+        <button
+          ref={tmdbBtnRef}
+          className="onb-btn"
+          data-testid="onb-tmdb-btn"
+          onClick={() => void validateTmdb()}
+          disabled={tmdbBusy || tmdbKey.trim().length === 0}
+        >
+          {tmdbBusy ? 'Validating…' : 'Validate & continue'}
+        </button>
+        <button
+          ref={tmdbSkipRef}
+          className="onb-btn"
+          data-testid="onb-tmdb-skip"
+          onClick={() => void finish()}
+        >
+          Skip for now
+        </button>
+        {tmdbErr ? (
+          <p className="error" data-testid="onb-tmdb-error">
+            {tmdbErr}
+          </p>
+        ) : null}
+        <p className="muted">Step 2 of 2 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
+        {!hasBackend() ? (
+          <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
+        ) : null}
+      </main>
+    );
+  }
 
   return (
     <main className="view onboarding" data-testid="onboarding">
       <h1>Connect MDBList</h1>
       <p className="muted">
-        Fynix Stream uses MDBList for catalogs, search and watch tracking. Sign in with
-        OAuth (recommended), or paste an API key below.
+        Fynix Stream uses MDBList for lists, watch tracking and recommendations. Sign in
+        with OAuth (recommended), or paste an API key. You can also skip and do this later
+        in Settings.
       </p>
 
       {device ? (
@@ -128,7 +220,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             value={clientId}
             placeholder={
               status?.hasClientId
-                ? 'Client id saved — Connect to sign in'
+                ? 'Client id saved — Sign in to connect'
                 : 'MDBList app client id (mdblist.com/developer)'
             }
             autoComplete="off"
@@ -180,9 +272,18 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           >
             {busy ? 'Connecting…' : 'Use API key'}
           </button>
+          <button
+            ref={mdbSkipRef}
+            className="onb-btn"
+            data-testid="onb-mdb-skip"
+            onClick={() => setStep('tmdb')}
+          >
+            Skip for now
+          </button>
         </>
       )}
       {error ? <p className="error" data-testid="onb-error">{error}</p> : null}
+      <p className="muted">Step 1 of 2</p>
       {!hasBackend() ? (
         <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
       ) : null}

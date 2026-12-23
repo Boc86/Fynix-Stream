@@ -82,6 +82,12 @@ export const tmdbSearch = (q: string, mediaType: 'movie' | 'tv') =>
 export const tmdbDetail = (mediaType: 'movie' | 'tv', tmdbId: number) =>
   call<MdbDetail | null>('tmdb:detail', null, mediaType, tmdbId);
 export const tmdbHome = () => call<HomeRow[]>('tmdb:home', []);
+export const tmdbValidate = (k: string) =>
+  call<{ valid: boolean; message: string }>('tmdb:validate', { valid: false, message: '' }, k);
+
+// Settings (allowlist enforced main-side)
+export const getSetting = (k: string) => call<string | null>('settings:get', null, k);
+export const setSetting = (k: string, v: string) => call<boolean>('settings:set', false, k, v);
 
 // IPTV refresh + app version (Settings view)
 export const iptvRefresh = () => call<boolean>('iptv:refresh', false);

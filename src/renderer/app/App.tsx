@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { FocusProvider, getFocusRegistry } from '@/lib/focus';
 import { useRouter } from '@/app/router';
-import { getActiveProfile, hasBackend, hasMdbKey, listProfiles } from '@/lib/api';
+import { getActiveProfile, getSetting, hasBackend, listProfiles } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { Home } from '@/views/Home';
 import { Search } from '@/views/Search';
@@ -60,7 +60,8 @@ export default function App() {
       useProfileStore.getState().setProfile(active);
       const list = await listProfiles();
       if (list.length > 1) push('profiles');
-      setKeyReady(await hasMdbKey());
+      const done = await getSetting('onboardingDone');
+      setKeyReady(done === 'true');
     })();
   }, [push]);
 

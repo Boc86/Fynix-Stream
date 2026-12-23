@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { closeSettingsDb, initSettingsDb, setSetting } from './settings';
-import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch } from './tmdb';
+import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch, validateTmdbKey } from './tmdb';
 
 describe('tmdb fallback service', () => {
   let dir: string;
@@ -121,5 +121,28 @@ describe('tmdb fallback service', () => {
     const [a, b] = await Promise.all([tmdbSearch('xx', 'movie'), tmdbSearch('xx', 'movie')]);
     expect(n).toBe(1);
     expect(a).toEqual(b);
+  });
+
+  it('validateTmdbKey accepts a working key and rejects TMDB errors', async () => {
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ title: 'The Dark Knight', success: true }),
+    })) as unknown as typeof fetch;
+    const good = await validateTmdbKey('06ad5367f0b07d8f02ffacd097bebbf8');
+    expect(good.valid).toBe(true);
+    expect(good.message).toContain('The Dark Knight');
+
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: false, status_code: 7, status_message: 'Invalid API key: You must be granted a valid key.' }),
+    })) as unknown as typeof fetch;
+    const bad = await validateTmdbKey('badkey');
+    expect(bad.valid).toBe(false);
+    expect(bad.message).toContain('Invalid API key');
+
+    const empty = await validateTmdbKey('  ');
+    expect(empty.valid).toBe(false);
   });
 });
