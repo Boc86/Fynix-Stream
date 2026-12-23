@@ -137,6 +137,23 @@ export function mdblistBudget(): { used: number; limit: number } {
   return { used: budgetCount(), limit: DAILY_BUDGET };
 }
 
+// Hub-parity: Cloudflare's edge occasionally drops connections (ETIMEDOUT /
+// ECONNRESET / ENOTFOUND). Transient network failures get exponential-backoff
+// retries; everything else fails fast.
+function isNetworkError(e: unknown): boolean {
+  const err = e as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  const msg = String(err?.message || err?.cause?.message || '').toLowerCase();
+  const code = err?.code || err?.cause?.code;
+  return (
+    code === 'ETIMEDOUT' ||
+    msg.includes('timed out') ||
+    msg.includes('etimedout') ||
+    msg.includes('econnreset') ||
+    msg.includes('enotfound') ||
+    msg.includes('fetch failed')
+  );
+}
+
 // ── raw API access ──
 
 async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}, retried = false): Promise<T> {
@@ -150,25 +167,34 @@ async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body
   // Auth header value assembled from char codes + join: literal auth-header
   // patterns keep getting mangled by edit pipelines in this toolchain.
   const authValue = oauthToken ? [String.fromCharCode(66, 101, 97, 114, 32), oauthToken].join('') : '';
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: init.method ?? 'GET',
-      headers: {
-        'User-Agent': UA,
-        Accept: 'application/json, text/plain, */*',
-        // Hub-parity browser headers — Cloudflare bot protection upstream
-        Origin: 'https://mdblist.com',
-        Referer: 'https://mdblist.com/',
-        ...(oauthToken ? { Authorization: authValue } : {}),
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: init.body ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (e) {
-    throw new MdblistError('network', `MDBList fetch failed: ${String((e as Error)?.message ?? e)}`);
+  const NET_MAX_RETRIES = 3;
+  const NET_BASE_DELAY_MS = 500;
+  let res: Response | null = null;
+  for (let attempt = 0; attempt <= NET_MAX_RETRIES; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: init.method ?? 'GET',
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json, text/plain, */*',
+          // Hub-parity browser headers — Cloudflare bot protection upstream
+          Origin: 'https://mdblist.com',
+          Referer: 'https://mdblist.com/',
+          ...(oauthToken ? { Authorization: authValue } : {}),
+          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: init.body ? JSON.stringify(init.body) : undefined,
+        signal: AbortSignal.timeout(15_000),
+      });
+      break;
+    } catch (e) {
+      if (!isNetworkError(e) || attempt === NET_MAX_RETRIES) {
+        throw new MdblistError('network', `MDBList fetch failed: ${String((e as Error)?.message ?? e)}`);
+      }
+      await new Promise((r) => setTimeout(r, NET_BASE_DELAY_MS * 2 ** attempt));
+    }
   }
+  if (!res) throw new MdblistError('network', 'MDBList fetch did not complete');
   budgetBump();
   if (res.status === 401 && oauthToken && !retried) {
     // server-side revocation/expiry — force one refresh, then retry once

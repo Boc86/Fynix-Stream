@@ -8,6 +8,8 @@ import {
   mapDetail,
   mapSearchItem,
   mapUpnextItem,
+  mdblistSearch,
+  MdblistError,
   resetMdblistStateForTest,
   seedCacheForTest,
 } from './mdblist';
@@ -121,5 +123,50 @@ describe('cachedStale (cache-first + budget guard)', () => {
     });
     expect(r.stale).toBe(true);
     await expect(cachedStale('k6', 60_000, async () => ({}))).rejects.toThrow(/budget|limit/i);
+  });
+});
+
+describe('mdblistApi network retry (Hub parity)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fynix-mdb-retry-'));
+    initSettingsDb(path.join(dir, 'app.db'));
+    resetMdblistStateForTest();
+    setSetting('mdblistApiKey', 'k');
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    closeSettingsDb();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function netErr(): Error {
+    const e = new Error('fetch failed');
+    (e as unknown as { code: string }).code = 'ECONNRESET';
+    return e;
+  }
+
+  it('retries transient network errors and succeeds on the 3rd attempt', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', async () => {
+      n++;
+      if (n < 3) throw netErr();
+      return new Response(JSON.stringify({ search: [] }), { status: 200 });
+    });
+    const out = await mdblistSearch('batman', 'movie');
+    expect(out).toEqual([]);
+    expect(n).toBe(3);
+  });
+
+  it('gives up after 3 retries and throws a network MdblistError', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', async () => {
+      n++;
+      throw netErr();
+    });
+    await expect(mdblistSearch('batman', 'movie')).rejects.toThrow(MdblistError);
+    expect(n).toBe(4); // 1 initial + 3 retries
   });
 });
