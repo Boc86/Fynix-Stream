@@ -15,6 +15,15 @@ import {
   setMdblistKey,
 } from './services/mdblist';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
+import {
+  createProfile,
+  getActiveProfile,
+  listProfiles,
+  listResumePoints,
+  setActiveProfile,
+  setResumePoint,
+  type ResumeInput,
+} from './services/profiles';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set(['tmdbApiKey', 'onboardingDone', 'lastProfileId']);
@@ -56,4 +65,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('mdblist:scrobble', (_e, action: 'start' | 'pause' | 'stop', payload: ScrobblePayload) =>
     mdblistScrobble(action, payload),
   );
+
+  // Profiles (plan 1.7): the active profile owns the MDBList key + resume points.
+  ipcMain.handle('profiles:list', () => listProfiles());
+  ipcMain.handle('profiles:active', () => getActiveProfile());
+  ipcMain.handle('profiles:create', (_e, name: string, color?: string) => createProfile(name, color));
+  ipcMain.handle('profiles:set', (_e, id: string) => setActiveProfile(id));
+  ipcMain.handle('profiles:setResume', (_e, p: ResumeInput) => {
+    const prof = getActiveProfile();
+    if (prof) setResumePoint(prof.id, p);
+  });
+  ipcMain.handle('profiles:resume', () => {
+    const prof = getActiveProfile();
+    return prof ? listResumePoints(prof.id) : [];
+  });
 }

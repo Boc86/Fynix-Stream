@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from '@/app/router';
 import { useFocusItem } from '@/lib/focus';
-import { resolveSources, resumePoints, scrobble, titleDetail } from '@/lib/api';
+import { resolveSources, profileResumePoints, resumePoints, scrobble, titleDetail } from '@/lib/api';
+import { useProfileStore } from '@/app/profiles-store';
 import { pickBest } from '@/lib/failover';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
@@ -33,6 +34,7 @@ export function Detail() {
   const [episode, setEpisode] = useState(params?.episode ?? 1);
   const [resume, setResume] = useState<ResumePoint | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const epoch = useProfileStore((s) => s.epoch);
 
   const userPicked = useRef(false);
   const autoPlayed = useRef(false);
@@ -55,21 +57,31 @@ export function Detail() {
     void titleDetail(mediaType === 'tv' ? 'show' : mediaType, tmdbId).then((d) => {
       if (live && d) setDetail(d);
     });
-    void resumePoints().then((points) => {
+    void Promise.all([resumePoints(), profileResumePoints()]).then(([mdbPoints, profilePts]) => {
       if (!live) return;
-      const candidates = points.filter(
-        (p) =>
-          p.tmdbId === tmdbId &&
-          (!isTv || (p.season === season && p.episode === episode)),
-      );
-      const best = candidates.sort((a, b) => (b.positionSec ?? 0) - (a.positionSec ?? 0))[0];
+      const match = (s: number | null, e: number | null) => !isTv || (s === season && e === episode);
+      const merged: ResumePoint[] = [
+        ...mdbPoints.filter((p) => p.tmdbId === tmdbId && match(p.season, p.episode)),
+        ...profilePts
+          .filter((p) => p.tmdbId === tmdbId && match(p.season ?? null, p.episode ?? null))
+          .map((p) => ({
+            tmdbId: p.tmdbId,
+            mediaType: p.mediaType,
+            season: p.season ?? null,
+            episode: p.episode ?? null,
+            positionSec: p.positionSec,
+            progressPct: p.progressPct,
+            durationSec: null,
+          })),
+      ];
+      const best = merged.sort((a, b) => (b.positionSec ?? 0) - (a.positionSec ?? 0))[0];
       if (best && (best.positionSec ?? 0) > 60) setResume(best);
     });
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaType, tmdbId, isTv, season, episode]);
+  }, [mediaType, tmdbId, isTv, season, episode, epoch]);
 
   // progressive source resolution
   useEffect(() => {

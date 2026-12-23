@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import { Card, fromMdbTitle } from '@/components/Card';
 import { searchTitles } from '@/lib/api';
+import { useProfileStore } from '@/app/profiles-store';
 import type { MdbTitle } from '@shared/types';
 
 const DEBOUNCE_MS = 250;
@@ -14,6 +15,7 @@ export function Search() {
   const [results, setResults] = useState<MdbTitle[]>([]);
   const [searching, setSearching] = useState(false);
   const [ran, setRan] = useState(false);
+  const epoch = useProfileStore((s) => s.epoch);
 
   useEffect(() => {
     getFocusRegistry().focus('search-input');
@@ -37,7 +39,7 @@ export function Search() {
       })();
     }, DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [q, mediaType]);
+  }, [q, mediaType, epoch]);
 
   const inputRef = useFocusItem('search-input', { row: 0, col: 0 });
   const pickMovie = useCallback(() => setMediaType('movie'), []);

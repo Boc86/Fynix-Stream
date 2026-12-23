@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { useRouter } from '@/app/router';
-import { scrobble } from '@/lib/api';
+import { scrobble, setResumePoint } from '@/lib/api';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
 import type { StreamSource } from '@shared/types';
@@ -79,6 +79,15 @@ export function Player() {
         resumeKey(params),
         JSON.stringify({ positionSec: Math.floor(v.currentTime), pct: progressPct(), ts: Date.now() }),
       );
+      // profiles DB (plan 1.7) is the primary resume store; localStorage is the fallback
+      void setResumePoint({
+        tmdbId: params.tmdbId,
+        mediaType: params.mediaType,
+        season: params.season ?? null,
+        episode: params.episode ?? null,
+        positionSec: Math.floor(v.currentTime),
+        progressPct: progressPct(),
+      });
     } catch {
       /* storage unavailable — scrobble path still covers resume */
     }

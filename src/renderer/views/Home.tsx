@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
 import { hasBackend, homeRows, upNext } from '@/lib/api';
+import { useProfileStore } from '@/app/profiles-store';
 import type { HomeRow, UpNextItem } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
@@ -27,6 +28,7 @@ export function Home() {
   const [next, setNext] = useState<UpNextItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
+  const epoch = useProfileStore((s) => s.epoch);
 
   useEffect(() => {
     if (!hasBackend()) {
@@ -45,7 +47,7 @@ export function Home() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [epoch]);
 
   if (!backend) {
     return (

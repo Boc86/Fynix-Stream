@@ -14,6 +14,7 @@ import type {
   UpNextItem,
 } from '../../shared/types';
 import { getDb, getSetting, setSetting } from './settings';
+import { getActiveProfile, getProfileSetting, setProfileSetting } from './profiles';
 
 const BASE = 'https://api.mdblist.com';
 const UA =
@@ -35,14 +36,21 @@ export class MdblistError extends Error {
   }
 }
 
-// ── API key management (single active profile for now; per-profile DBs land with profiles) ──
+// ── API key management (per active profile; legacy global settings key still readable) ──
 
 export function getMdblistKey(): string | null {
-  const k = getSetting('mdblistApiKey');
-  return k && k.length > 0 ? k : null;
+  const p = getActiveProfile();
+  if (p) {
+    const k = getProfileSetting(p.id, 'mdblistApiKey');
+    if (k) return k;
+  }
+  const legacy = getSetting('mdblistApiKey');
+  return legacy && legacy.length > 0 ? legacy : null;
 }
 export function setMdblistKey(key: string): void {
-  setSetting('mdblistApiKey', key.trim());
+  const p = getActiveProfile();
+  if (p) setProfileSetting(p.id, 'mdblistApiKey', key.trim());
+  else setSetting('mdblistApiKey', key.trim());
 }
 export function hasMdblistKey(): boolean {
   return getMdblistKey() !== null;

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { FocusProvider, getFocusRegistry } from '@/lib/focus';
 import { useRouter } from '@/app/router';
-import { hasBackend, hasMdbKey } from '@/lib/api';
+import { getActiveProfile, hasBackend, hasMdbKey, listProfiles } from '@/lib/api';
+import { useProfileStore } from '@/app/profiles-store';
 import { Home } from '@/views/Home';
 import { Search } from '@/views/Search';
 import { Detail } from '@/views/Detail';
@@ -45,14 +46,21 @@ export default function App() {
     };
   }, [pop, push]);
 
-  // onboarding gate: backend present but no MDBList key yet → key screen first
+  // startup: resolve the active profile (picker when several exist), then the
+  // onboarding gate — backend present but no MDBList key for this profile yet
   useEffect(() => {
     if (!hasBackend()) {
       setKeyReady(true); // browser mode: no gate, views degrade on their own
       return;
     }
-    void hasMdbKey().then(setKeyReady);
-  }, []);
+    void (async () => {
+      const active = await getActiveProfile();
+      useProfileStore.getState().setProfile(active);
+      const list = await listProfiles();
+      if (list.length > 1) push('profiles');
+      setKeyReady(await hasMdbKey());
+    })();
+  }, [push]);
 
   const top = stack[stack.length - 1];
   if (keyReady === null) {

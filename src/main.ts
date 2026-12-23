@@ -3,6 +3,7 @@ import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { registerIpc } from './main/ipc';
 import { closeSettingsDb, initSettingsDb } from './main/services/settings';
+import { closeProfiles, initProfiles } from './main/services/profiles';
 import { startVyla, stopVyla } from './main/services/vyla';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -56,6 +57,8 @@ function createWindow() {
 app.whenReady().then(() => {
   // Settings KV must exist before anything reads settings (IPC, vyla provisioning).
   initSettingsDb(path.join(app.getPath('userData'), 'app.db'));
+  // Profiles index + per-profile DBs (MDBList key, resume points) — same rule: before IPC.
+  initProfiles(app.getPath('userData'));
   registerIpc(() => mainWindow);
   createWindow();
   // Vyla child starts in the background; UI degrades gracefully until it's ready.
@@ -68,6 +71,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   stopVyla();
   closeSettingsDb();
+  closeProfiles();
 });
 
 app.on('window-all-closed', () => {

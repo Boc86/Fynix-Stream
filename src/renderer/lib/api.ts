@@ -67,3 +67,38 @@ export function resolveSources(
   const unsub = a.on('vyla:sources', (s) => onSource(s as StreamSource));
   return a.invoke<StreamSource[]>('vyla:resolve', opts).finally(unsub);
 }
+
+// ── profiles (plan 1.7) ──
+
+export interface ProfileInfo {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ProfileResumeInput {
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  season?: number | null;
+  episode?: number | null;
+  positionSec: number;
+  progressPct: number;
+}
+
+export const listProfiles = () => call<ProfileInfo[]>('profiles:list', []);
+export const getActiveProfile = () => call<ProfileInfo | null>('profiles:active', null);
+export const createProfile = (name: string, color?: string) =>
+  call<ProfileInfo | null>('profiles:create', null, name, color);
+export const setActiveProfile = (id: string) => call<ProfileInfo | null>('profiles:set', null, id);
+export const profileResumePoints = () => call<ProfileResumeInput[]>('profiles:resume', []);
+
+export async function setResumePoint(p: ProfileResumeInput): Promise<boolean> {
+  const a = bridge();
+  if (!a) return false;
+  try {
+    await a.invoke('profiles:setResume', p);
+    return true;
+  } catch {
+    return false;
+  }
+}
