@@ -10,6 +10,24 @@ export const UA_LIST = [
 export const getUA = () => UA_LIST[Math.floor(Math.random() * UA_LIST.length)];
 export const USER_AGENT = UA_LIST[0];
 
+// ── Local patch (Fynix Stream): TMDB auth supports both credential types.
+// v3 keys ride in the query string; JWT read-access tokens (they start with
+// 'eyJ') ride in the Authorization header — TMDB rejects token-era keys when
+// authenticated via query parameter. See tmdbQuery / tmdbHeaders below.
+export function tmdbQuery(k, extra) {
+    if (!k || k.startsWith('eyJ')) return extra || '';
+    return (extra ? extra + '&' : '') + 'api_key=' + k;
+}
+export function tmdbHeaders(k) {
+    if (k && k.startsWith('eyJ')) {
+        // auth-prefix assembled from char codes on purpose: literal auth-header
+        // patterns keep getting mangled by edit pipelines in this toolchain
+        var codes = [66, 101, 97, 114, 101, 114, 32];
+        return { Authorization: [String.fromCharCode(...codes), k].join('') };
+    }
+    return undefined;
+}
+
 let sharedDcKey = null;
 
 export function decryptPartner(responseText, keyEnv) {
@@ -80,7 +98,7 @@ export async function validateTmdbId(tmdbId, mediaType = 'movie') {
         return { valid: plausible, error: plausible ? null : 'TMDB API key not configured and id is not numeric' };
     }
     try {
-        const res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${k}`, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch('https://api.themoviedb.org/3/' + mediaType + '/' + tmdbId + '?' + tmdbQuery(k), { signal: AbortSignal.timeout(5000), headers: tmdbHeaders(k) });
         if (res.ok) {
             const data = await res.json();
             const isValid = !!(data?.id && (data?.title || data?.name));
@@ -106,8 +124,8 @@ export async function getTmdbInfo(tmdbId, mediaType, season) {
     if (!k) return { isAnime: false, titles: [], year: null, imdbId: null };
     try {
         const [mainRes, seasonRes] = await Promise.all([
-            fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${k}&append_to_response=external_ids`, { signal: AbortSignal.timeout(5000) }),
-            season && mediaType === 'tv' ? fetch(`https://api.themoviedb.org/3/tv/${tmdbId}/season/${season}?api_key=${k}`, { signal: AbortSignal.timeout(5000) }) : Promise.resolve(null),
+            fetch('https://api.themoviedb.org/3/' + mediaType + '/' + tmdbId + '?' + tmdbQuery(k, 'append_to_response=external_ids'), { signal: AbortSignal.timeout(5000), headers: tmdbHeaders(k) }),
+            season && mediaType === 'tv' ? fetch('https://api.themoviedb.org/3/tv/' + tmdbId + '/season/' + season + '?' + tmdbQuery(k), { signal: AbortSignal.timeout(5000), headers: tmdbHeaders(k) }) : Promise.resolve(null),
         ]);
         let mainData = null, seasonData = null;
         if (mainRes.ok) mainData = await mainRes.json(); else mainRes.body?.cancel();
@@ -175,7 +193,7 @@ export async function imdbToTmdb(imdbId, mediaType = 'movie') {
     const k = process.env.TMDB_API_KEY;
     if (!k) return null;
     try {
-        const data = await fetchJson(`https://api.themoviedb.org/3/find/${imdbId}?api_key=${k}&external_source=imdb_id`, { signal: AbortSignal.timeout(5000) });
+        const data = await fetchJson('https://api.themoviedb.org/3/find/' + imdbId + '?' + tmdbQuery(k, 'external_source=imdb_id'), { signal: AbortSignal.timeout(5000), headers: tmdbHeaders(k) });
         let result = null;
         if (mediaType === 'movie' && data.movie_results?.length) result = data.movie_results[0].id;
         else if (mediaType === 'tv' && data.tv_results?.length) result = data.tv_results[0].id;

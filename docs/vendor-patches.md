@@ -39,6 +39,26 @@ Fynix Stream gets its TMDB ids from MDBList (already valid), so hard-failing eve
 when the user hasn't pasted a TMDB key yet would brick playback setup. Sources that require
 an imdb id are skipped upstream with a warning; everything else still resolves.
 
+## 4. `src/utils/helpers.js` + `server.js` — TMDB auth: v3 key OR Read Access Token (JWT)
+
+TMDB rejects token-era keys sent as the `?api_key=*** query param (`401 Invalid API
+key`, byte-identical to a bogus key); Read Access Tokens (starting with `eyJ`) must ride
+in an `Authorization: Bearer <token>` header instead. Two helpers route either credential
+type correctly:
+
+```js
+export function tmdbQuery(k, extra)   // v3 key -> query param; JWT -> extra only
+export function tmdbHeaders(k)        // JWT -> auth header; v3 key -> undefined
+```
+
+All five TMDB call sites use them: four in `helpers.js` (`validateTmdbId`,
+`getTmdbInfo` main + season, `imdbToTmdb`) and one in `server.js` (`getMetadata`).
+The header prefix is assembled from `String.fromCharCode` on purpose — edit pipelines in
+this toolchain keep collapsing literal auth-header patterns into `***`.
+
+Verified 2026-12: `validateTmdbId(155)` -> `{valid: true}` and `getTmdbInfo(155)` ->
+`imdbId: tt0468569` through the patched code path with a Read Access Token.
+
 ## Known quirks (not patched)
 
 - `GET /health` closes the socket (worker-side error) even with a valid API key. Do **not**
@@ -49,7 +69,10 @@ an imdb id are skipped upstream with a warning; everything else still resolves.
 - Without `TMDB_API_KEY`, imdb-required sources are skipped
   ("Warning: TMDB_API_KEY not set" in server logs). All 43–44 bundled sources returned
   `ok=false, error=null` for tmdb 155 in a keyless sandbox — expected; the smoke test exits
-  `2` (server healthy, no sources) in that case. With a key set, it must exit `0` (≥1 source).
+  `2` (server healthy, no sources) in that case. With a **valid** key the TMDB path itself is
+  confirmed working (tmdb 155 -> imdb tt0468569), but as of 2026-12 all 43 bundled providers
+  still returned `null` from this network — dead sites and/or geo-blocking. An exit `2` with a
+  valid key is a provider-availability problem, not an auth problem.
 
 ## Smoke test exit codes (`scripts/smoke-vyla.mjs`)
 

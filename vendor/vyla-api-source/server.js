@@ -12,7 +12,7 @@ import { handleHealth } from './src/routes/health.js';
 import { authenticateRequest, checkRateLimit, canAccess, issueSessionToken, refreshSessionToken, initAuth } from './src/middleware/auth.js';
 import { wrapUrl } from './src/utils/proxy.js';
 import { handleTestRoute, handleDebugRoute } from './src/routes/test.js';
-import { getUA, validateTmdbId } from './src/utils/helpers.js';
+import { getUA, tmdbHeaders, tmdbQuery, validateTmdbId } from './src/utils/helpers.js';
 import VylaSDK from '@vyla-entertainment/sdk';
 // LOCAL PATCH (Fynix Stream): override=true — see src/middleware/auth.js note.
 dotenv.config({ override: true });
@@ -568,11 +568,12 @@ async function getMetadata(id, s, e) {
 
     return getSharedCached(cacheKey, async () => {
         const url = s
-            ? `https://api.themoviedb.org/3/tv/${cleanId}/season/${s}/episode/${e || 1}?api_key=${key}`
-            : `https://api.themoviedb.org/3/movie/${cleanId}?api_key=${key}`;
+            ? 'https://api.themoviedb.org/3/tv/' + cleanId + '/season/' + s + '/episode/' + (e || 1) +'?' + tmdbQuery(key)
+            : 'https://api.themoviedb.org/3/movie/' + cleanId + '?' + tmdbQuery(key);
 
         const res = await _nativeFetch(url, {
             signal: AbortSignal.timeout(5_000),
+            headers: tmdbHeaders(key),
         });
 
         if (!res.ok) {
