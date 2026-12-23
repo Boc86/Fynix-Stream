@@ -14,6 +14,12 @@ import {
   setProfileSetting,
   setResumePoint,
 } from './profiles';
+import {
+  getLastChannel,
+  listIptvFavorites,
+  setIptvFavorite,
+  setLastChannel,
+} from './profiles';
 
 let dir: string;
 
@@ -79,5 +85,23 @@ describe('profiles', () => {
     setProfileSetting(a.id, 'mdblistApiKey', 'keyA');
     expect(getProfileSetting(a.id, 'mdblistApiKey')).toBe('keyA');
     expect(getProfileSetting(b.id, 'mdblistApiKey')).toBeNull();
+  });
+
+  it('iptv favorites and last channel are per-profile', () => {
+    initProfiles(dir);
+    const a = getActiveProfile()!;
+    const b = createProfile('Kid', '#00ff00');
+    setIptvFavorite(a.id, 42, true);
+    setIptvFavorite(a.id, 7, true);
+    expect(listIptvFavorites(a.id)).toEqual([42, 7]); // insertion order
+    expect(listIptvFavorites(b.id)).toHaveLength(0);
+    setIptvFavorite(a.id, 42, false);
+    expect(listIptvFavorites(a.id)).toEqual([7]);
+    expect(getLastChannel(a.id)).toBeNull();
+    setLastChannel(a.id, 9);
+    expect(getLastChannel(a.id)).toBe(9);
+    expect(getLastChannel(b.id)).toBeNull();
+    setLastChannel(a.id, 11);
+    expect(getLastChannel(a.id)).toBe(11);
   });
 });

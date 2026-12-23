@@ -77,6 +77,15 @@ function pdb(id: string): DatabaseSync {
         added_at INTEGER NOT NULL,
         PRIMARY KEY (tmdb_id, media_type)
       );
+      CREATE TABLE IF NOT EXISTS iptv_fav (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id INTEGER NOT NULL UNIQUE,
+        added_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS last_channel (
+        channel_id INTEGER PRIMARY KEY,
+        updated_at INTEGER NOT NULL
+      );
     `);
     profileDbs.set(id, d);
   }
@@ -213,4 +222,38 @@ export function listResumePoints(id: string): ResumeInput[] {
     positionSec: r.position_sec,
     progressPct: r.progress_pct,
   }));
+}
+
+// ── IPTV per-profile state (plan 2.2/2.3): favorites + last-watched channel ──
+
+export function setIptvFavorite(id: string, channelId: number, fav: boolean): void {
+  const d = pdb(id);
+  if (fav) {
+    d.prepare('INSERT OR IGNORE INTO iptv_fav (channel_id, added_at) VALUES (?, ?)').run(channelId, Date.now());
+  } else {
+    d.prepare('DELETE FROM iptv_fav WHERE channel_id = ?').run(channelId);
+  }
+}
+
+export function listIptvFavorites(id: string): number[] {
+  const rows = pdb(id).prepare('SELECT channel_id FROM iptv_fav ORDER BY id').all() as Array<{
+    channel_id: number;
+  }>;
+  return rows.map((r) => r.channel_id);
+}
+
+export function setLastChannel(id: string, channelId: number): void {
+  pdb(id)
+    .prepare(
+      `INSERT INTO last_channel (channel_id, updated_at) VALUES (?, ?)
+       ON CONFLICT(channel_id) DO UPDATE SET updated_at = excluded.updated_at`,
+    )
+    .run(channelId, Date.now());
+}
+
+export function getLastChannel(id: string): number | null {
+  const row = pdb(id)
+    .prepare('SELECT channel_id FROM last_channel ORDER BY updated_at DESC LIMIT 1')
+    .get() as { channel_id: number } | undefined;
+  return row?.channel_id ?? null;
 }

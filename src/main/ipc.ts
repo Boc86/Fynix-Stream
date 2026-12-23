@@ -18,12 +18,24 @@ import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
   getActiveProfile,
+  getLastChannel,
+  listIptvFavorites,
   listProfiles,
   listResumePoints,
   setActiveProfile,
+  setIptvFavorite,
+  setLastChannel,
   setResumePoint,
   type ResumeInput,
 } from './services/profiles';
+import {
+  channelCount,
+  getChannel,
+  listChannels,
+  listGroups,
+  nextInGroup,
+} from './services/iptv/catalog';
+import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set(['tmdbApiKey', 'onboardingDone', 'lastProfileId']);
@@ -78,5 +90,41 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('profiles:resume', () => {
     const prof = getActiveProfile();
     return prof ? listResumePoints(prof.id) : [];
+  });
+
+  // IPTV (plan 2.2/2.3): Zilla catalog + per-profile favorites/last channel.
+  ipcMain.handle('iptv:refresh', () =>
+    refreshPlaylists((p) => getWindow()?.webContents.send('iptv:progress', p)),
+  );
+  ipcMain.handle('iptv:status', () => ({ channels: channelCount(), lastRefresh: lastRefreshTime() }));
+  ipcMain.handle('iptv:groups', () => listGroups());
+  ipcMain.handle(
+    'iptv:channels',
+    (_e, opts?: { group?: string; query?: string; favoritesOnly?: boolean; limit?: number; offset?: number }) => {
+      let favorites: number[] | undefined;
+      if (opts?.favoritesOnly) {
+        const prof = getActiveProfile();
+        favorites = prof ? listIptvFavorites(prof.id) : [];
+      }
+      return listChannels({ ...opts, favorites });
+    },
+  );
+  ipcMain.handle('iptv:channel', (_e, id: number) => getChannel(id));
+  ipcMain.handle('iptv:neighbor', (_e, id: number, dir: 1 | -1) => nextInGroup(id, dir));
+  ipcMain.handle('iptv:favorites', () => {
+    const prof = getActiveProfile();
+    return prof ? listIptvFavorites(prof.id) : [];
+  });
+  ipcMain.handle('iptv:favorite', (_e, channelId: number, fav: boolean) => {
+    const prof = getActiveProfile();
+    if (!prof) return [];
+    setIptvFavorite(prof.id, channelId, fav);
+    return listIptvFavorites(prof.id);
+  });
+  ipcMain.handle('iptv:lastChannel', (_e, channelId?: number) => {
+    const prof = getActiveProfile();
+    if (!prof) return null;
+    if (channelId !== undefined) setLastChannel(prof.id, channelId);
+    return getLastChannel(prof.id);
   });
 }

@@ -4,6 +4,8 @@ import started from 'electron-squirrel-startup';
 import { registerIpc } from './main/ipc';
 import { closeSettingsDb, initSettingsDb } from './main/services/settings';
 import { closeProfiles, initProfiles } from './main/services/profiles';
+import { closeIptvCatalog, initIptvCatalog } from './main/services/iptv/catalog';
+import { startIptvRefresh, stopIptvRefresh } from './main/services/iptv/playlists';
 import { startVyla, stopVyla } from './main/services/vyla';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -59,10 +61,14 @@ app.whenReady().then(() => {
   initSettingsDb(path.join(app.getPath('userData'), 'app.db'));
   // Profiles index + per-profile DBs (MDBList key, resume points) — same rule: before IPC.
   initProfiles(app.getPath('userData'));
+  // IPTV channel catalog shares app.db (global, not per-profile).
+  initIptvCatalog(path.join(app.getPath('userData'), 'app.db'));
   registerIpc(() => mainWindow);
   createWindow();
   // Vyla child starts in the background; UI degrades gracefully until it's ready.
   startVyla().catch((e) => console.error('[main] vyla start failed (non-fatal):', e));
+  // IPTV playlist refresh: background at startup + every 24h; progress → renderer.
+  startIptvRefresh((p) => mainWindow?.webContents.send('iptv:progress', p));
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -70,8 +76,10 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   stopVyla();
+  stopIptvRefresh();
   closeSettingsDb();
   closeProfiles();
+  closeIptvCatalog();
 });
 
 app.on('window-all-closed', () => {

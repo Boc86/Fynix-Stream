@@ -1,0 +1,219 @@
+// IPTV channel catalog (plan task 2.2). Channels are global (shared app.db);
+// favorites + last-watched channel are per-profile (see profiles.ts).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { IptvChannel } from './m3u';
+
+export type ChannelRow = {
+  id: number;
+  name: string;
+  url: string;
+  group: string;
+  logo: string | null;
+  headers: Record<string, string> | null;
+  playlist: string;
+  lastSeen: number;
+  dead: number;
+};
+
+export type ChannelQuery = {
+  group?: string;
+  query?: string;
+  favorites?: number[];
+  limit?: number;
+  offset?: number;
+};
+
+let db: DatabaseSync | null = null;
+
+function ensure(): DatabaseSync {
+  if (!db) throw new Error('iptv catalog not initialized');
+  return db;
+}
+
+type Row = {
+  id: number;
+  name: string;
+  url: string;
+  grp: string;
+  logo: string | null;
+  headers: string | null;
+  playlist: string;
+  last_seen: number;
+  dead: number;
+};
+
+function mapRow(r: Row): ChannelRow {
+  let headers: Record<string, string> | null = null;
+  if (r.headers) {
+    try {
+      headers = JSON.parse(r.headers) as Record<string, string>;
+    } catch {
+      headers = null;
+    }
+  }
+  return {
+    id: r.id,
+    name: r.name,
+    url: r.url,
+    group: r.grp,
+    logo: r.logo,
+    headers,
+    playlist: r.playlist,
+    lastSeen: r.last_seen,
+    dead: r.dead,
+  };
+}
+
+export function initIptvCatalog(dbPath: string): void {
+  if (db) return;
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS channels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL UNIQUE,
+      grp TEXT NOT NULL DEFAULT 'Ungrouped',
+      logo TEXT,
+      headers TEXT,
+      playlist TEXT NOT NULL,
+      last_seen INTEGER NOT NULL,
+      dead INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_channels_grp ON channels(grp, dead);
+    CREATE TABLE IF NOT EXISTS iptv_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `);
+}
+
+export function closeIptvCatalog(): void {
+  if (db) {
+    db.close();
+    db = null;
+  }
+}
+
+/** Upsert parsed channels of one playlist in a transaction. */
+export function upsertChannels(playlist: string, channels: IptvChannel[], seenAt: number): number {
+  const d = ensure();
+  d.exec('BEGIN');
+  try {
+    const stmt = d.prepare(`
+      INSERT INTO channels (name, url, grp, logo, headers, playlist, last_seen, dead)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT(url) DO UPDATE SET
+        name = excluded.name,
+        grp = excluded.grp,
+        logo = excluded.logo,
+        headers = excluded.headers,
+        playlist = excluded.playlist,
+        last_seen = excluded.last_seen,
+        dead = 0
+    `);
+    for (const c of channels) {
+      stmt.run(
+        c.name,
+        c.url,
+        c.group,
+        c.logo ?? null,
+        c.headers ? JSON.stringify(c.headers) : null,
+        playlist,
+        seenAt,
+      );
+    }
+    d.exec('COMMIT');
+  } catch (e) {
+    d.exec('ROLLBACK');
+    throw e;
+  }
+  return channels.length;
+}
+
+/** Channels of refreshed playlists that did not reappear are marked dead. */
+export function markStaleDead(playlists: string[], seenAt: number): number {
+  if (playlists.length === 0) return 0;
+  const placeholders = playlists.map(() => '?').join(', ');
+  const res = ensure()
+    .prepare(`UPDATE channels SET dead = 1 WHERE dead = 0 AND last_seen < ? AND playlist IN (${placeholders})`)
+    .run(seenAt, ...playlists);
+  return Number(res.changes);
+}
+
+export function listGroups(): Array<{ group: string; count: number }> {
+  const rows = ensure()
+    .prepare('SELECT grp, COUNT(*) AS count FROM channels WHERE dead = 0 GROUP BY grp ORDER BY grp')
+    .all() as Array<{ grp: string; count: number }>;
+  return rows.map((r) => ({ group: r.grp, count: r.count }));
+}
+
+export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
+  const where: string[] = ['dead = 0'];
+  const args: Array<string | number> = [];
+  if (opts.group) {
+    where.push('grp = ?');
+    args.push(opts.group);
+  }
+  if (opts.query) {
+    where.push('name LIKE ?');
+    args.push(`%${opts.query}%`);
+  }
+  if (opts.favorites) {
+    if (opts.favorites.length === 0) return [];
+    where.push(`id IN (${opts.favorites.map(() => '?').join(', ')})`);
+    args.push(...opts.favorites);
+  }
+  where.push('1=1'); // keeps the builder simple; harmless
+  const limit = Math.min(opts.limit ?? 500, 5000);
+  const offset = opts.offset ?? 0;
+  const rows = ensure()
+    .prepare(`SELECT * FROM channels WHERE ${where.join(' AND ')} ORDER BY name LIMIT ? OFFSET ?`)
+    .all(...args, limit, offset) as Row[];
+  return rows.map(mapRow);
+}
+
+export function getChannel(id: number): ChannelRow | null {
+  const r = ensure().prepare('SELECT * FROM channels WHERE id = ?').get(id) as Row | undefined;
+  return r ? mapRow(r) : null;
+}
+
+/** Next/prev channel inside the same group (id order); null at the ends. */
+export function nextInGroup(id: number, dir: 1 | -1): ChannelRow | null {
+  const d = ensure();
+  const cur = d.prepare('SELECT id, grp FROM channels WHERE id = ?').get(id) as
+    | { id: number; grp: string }
+    | undefined;
+  if (!cur) return null;
+  const sql =
+    dir === 1
+      ? 'SELECT * FROM channels WHERE dead = 0 AND grp = ? AND id > ? ORDER BY id LIMIT 1'
+      : 'SELECT * FROM channels WHERE dead = 0 AND grp = ? AND id < ? ORDER BY id DESC LIMIT 1';
+  const r = d.prepare(sql).get(cur.grp, cur.id) as Row | undefined;
+  return r ? mapRow(r) : null;
+}
+
+export function markDead(id: number): void {
+  ensure().prepare('UPDATE channels SET dead = 1 WHERE id = ?').run(id);
+}
+
+export function channelCount(): number {
+  const r = ensure().prepare('SELECT COUNT(*) AS c FROM channels WHERE dead = 0').get() as { c: number };
+  return r.c;
+}
+
+// ── meta (conditional-GET cache + last refresh timestamp) ──
+
+export function getMeta(key: string): string | null {
+  const r = ensure().prepare('SELECT value FROM iptv_meta WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined;
+  return r?.value ?? null;
+}
+
+export function setMeta(key: string, value: string): void {
+  ensure()
+    .prepare('INSERT INTO iptv_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, value);
+}
