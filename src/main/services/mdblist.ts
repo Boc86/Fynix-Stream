@@ -1,0 +1,408 @@
+// MDBList discovery/tracking service (plan D4: replaces TMDB entirely — no TMDB key).
+// Auth: per-profile free API key (mdblist.com Preferences > API) passed as a query parameter.
+// Cloudflare blocks bare node UAs (Fynix Hub lesson) → browser-like UA on every call.
+// Cache-first: SQLite mdblist_cache (per-row TTL) + daily budget guard (free tier =
+// 1,000 req/day → degrade to cache-only near the cap). Stale rows are served instantly
+// and refreshed in the background. No electron imports — fully unit-testable.
+
+import type {
+  HomeRow,
+  MdbDetail,
+  MdbTitle,
+  ResumePoint,
+  ScrobblePayload,
+  UpNextItem,
+} from '../../shared/types';
+import { getDb, getSetting, setSetting } from './settings';
+
+const BASE = 'https://api.mdblist.com';
+const UA =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+export const MDB_APP_NAME = 'fynix-stream';
+const DAILY_BUDGET = 950; // free tier 1,000/day — keep headroom
+
+export type MdbErrorCode = 'no-key' | 'budget' | 'rate-limit' | 'http' | 'network';
+
+export class MdblistError extends Error {
+  code: MdbErrorCode;
+  status?: number;
+  retryAfterSec?: number;
+  constructor(code: MdbErrorCode, message: string, status?: number, retryAfterSec?: number) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
+// ── API key management (single active profile for now; per-profile DBs land with profiles) ──
+
+export function getMdblistKey(): string | null {
+  const k = getSetting('mdblistApiKey');
+  return k && k.length > 0 ? k : null;
+}
+export function setMdblistKey(key: string): void {
+  setSetting('mdblistApiKey', key.trim());
+}
+export function hasMdblistKey(): boolean {
+  return getMdblistKey() !== null;
+}
+
+// ── cache table ──
+
+let cacheReady = false;
+function ensureCacheTable(): void {
+  if (cacheReady) return;
+  getDb().exec(
+    'CREATE TABLE IF NOT EXISTS mdblist_cache (key TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, payload TEXT NOT NULL)',
+  );
+  cacheReady = true;
+}
+
+interface CacheRow {
+  fetched_at: number;
+  data: unknown;
+}
+
+function readCache(key: string): CacheRow | null {
+  ensureCacheTable();
+  const row = getDb()
+    .prepare('SELECT fetched_at, payload FROM mdblist_cache WHERE key = ?')
+    .get(key) as { fetched_at: number; payload: string } | undefined;
+  if (!row) return null;
+  try {
+    return { fetched_at: row.fetched_at, data: JSON.parse(row.payload) };
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key: string, data: unknown): void {
+  ensureCacheTable();
+  getDb()
+    .prepare(
+      'INSERT INTO mdblist_cache (key, fetched_at, payload) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET fetched_at = excluded.fetched_at, payload = excluded.payload',
+    )
+    .run(key, Date.now(), JSON.stringify(data));
+}
+
+export function resetMdblistStateForTest(): void {
+  cacheReady = false;
+  inFlight.clear();
+}
+
+/** Test helper: insert a cache row aged by ageMs (simulates TTL expiry). */
+export function seedCacheForTest(key: string, data: unknown, ageMs: number): void {
+  ensureCacheTable();
+  getDb()
+    .prepare(
+      'INSERT INTO mdblist_cache (key, fetched_at, payload) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET fetched_at = excluded.fetched_at, payload = excluded.payload',
+    )
+    .run(key, Date.now() - ageMs, JSON.stringify(data));
+}
+
+// ── daily budget guard ──
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function budgetCount(): number {
+  if (getSetting('mdblistReqDate') !== today()) {
+    setSetting('mdblistReqDate', today());
+    setSetting('mdblistReqCount', '0');
+    return 0;
+  }
+  return Number(getSetting('mdblistReqCount') ?? 0);
+}
+
+function budgetBump(): void {
+  setSetting('mdblistReqCount', String(budgetCount() + 1));
+}
+
+function budgetOk(): boolean {
+  return budgetCount() < DAILY_BUDGET;
+}
+
+export function mdblistBudget(): { used: number; limit: number } {
+  return { used: budgetCount(), limit: DAILY_BUDGET };
+}
+
+// ── raw API access ──
+
+async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+  const key = getMdblistKey();
+  if (!key) throw new MdblistError('no-key', 'MDBList API key not set');
+  if (!budgetOk()) throw new MdblistError('budget', 'MDBList daily request budget exhausted — cache-only');
+  const sep = path.includes('?') ? '&' : '?';
+  const url = BASE + path + sep + 'apikey=' +encodeURIComponent(key);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: init.method ?? 'GET',
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/json',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (e) {
+    throw new MdblistError('network', `MDBList fetch failed: ${String((e as Error)?.message ?? e)}`);
+  }
+  budgetBump();
+  if (res.status === 429) {
+    const retry = Number(res.headers.get('retry-after') ?? 60);
+    throw new MdblistError('rate-limit', 'MDBList rate limit hit', 429, retry);
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new MdblistError('http', `MDBList ${res.status}: ${text.slice(0, 200)}`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+// ── cache-first orchestration ──
+
+const inFlight = new Map<string, Promise<void>>();
+
+function backgroundRefresh<T>(cacheKey: string, fetcher: () => Promise<T>): void {
+  if (inFlight.has(cacheKey)) return;
+  const p = (async () => {
+    try {
+      writeCache(cacheKey, await fetcher());
+    } catch {
+      /* keep stale row; next call retries */
+    } finally {
+      inFlight.delete(cacheKey);
+    }
+  })();
+  inFlight.set(cacheKey, p);
+}
+
+/**
+ * Cache-first read: fresh row → data; stale/missing row + live fetch OK → data;
+ * stale row + fetch failed (or budget gone) → stale data; cold + failed → throw.
+ */
+export async function cachedStale<T>(
+  cacheKey: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>,
+): Promise<{ data: T | null; stale: boolean }> {
+  ensureCacheTable();
+  const row = readCache(cacheKey);
+  if (row && Date.now() - row.fetched_at < ttlMs) return { data: row.data as T, stale: false };
+  if (inFlight.has(cacheKey) && row) return { data: row.data as T, stale: true };
+  if (!row) {
+    if (!budgetOk()) throw new MdblistError('budget', 'MDBList daily request budget exhausted — cache-only');
+    try {
+      const data = await fetcher();
+      writeCache(cacheKey, data);
+      return { data, stale: false };
+    } catch (e) {
+      throw e;
+    }
+  }
+  backgroundRefresh(cacheKey, fetcher);
+  return { data: row.data as T, stale: true };
+}
+
+// ── mappers (lenient: MDBList payloads vary between endpoints) ──
+
+function posterOf(raw: unknown): string | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') return raw;
+  const o = raw as { full?: string; url?: string };
+  return o.full ?? o.url ?? null;
+}
+
+export function mapSearchItem(raw: unknown, mediaType: 'movie' | 'show'): MdbTitle | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const src = (r.movie ?? r.show ?? r) as Record<string, unknown>;
+  const ids = (src.ids ?? r.ids ?? {}) as Record<string, unknown>;
+  const tmdb = Number(ids.tmdb ?? src.tmdb ?? src.tmdb_id ?? 0);
+  if (!tmdb) return null;
+  return {
+    tmdbId: tmdb,
+    mediaType: mediaType === 'show' ? 'tv' : 'movie',
+    title: String(src.title ?? src.name ?? ''),
+    year: src.year != null ? Number(src.year) : null,
+    poster: posterOf(src.poster),
+    score: src.score != null ? Number(src.score) : null,
+  };
+}
+
+export function mapUpnextItem(raw: unknown): UpNextItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  const show = item.show as Record<string, unknown> | undefined;
+  const ids = (show?.ids ?? {}) as Record<string, unknown>;
+  const tmdb = Number(ids.tmdb ?? 0);
+  if (!show || !tmdb) return null;
+  const ne = (item.next_episode ?? {}) as Record<string, unknown>;
+  return {
+    tmdbId: tmdb,
+    title: String(show.title ?? show.name ?? ''),
+    poster: posterOf(show.poster),
+    season: ne.season != null ? Number(ne.season) : null,
+    episode: ne.episode != null ? Number(ne.episode) : null,
+    episodeTitle: ne.title ? String(ne.title) : null,
+    lastWatchedAt: item.last_watched_at ? String(item.last_watched_at) : null,
+  };
+}
+
+export function mapDetail(raw: unknown, mediaType: 'movie' | 'show'): MdbDetail | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const tmdb = Number(r.id ?? r.tmdb_id ?? 0);
+  if (!tmdb) return null;
+  const genres = Array.isArray(r.genres)
+    ? r.genres.map((g) => (typeof g === 'string' ? g : String((g as { name?: string }).name ?? '')))
+    : null;
+  return {
+    tmdbId: tmdb,
+    mediaType: mediaType === 'show' ? 'tv' : 'movie',
+    title: String(r.title ?? r.name ?? ''),
+    year: r.year != null ? Number(r.year) : null,
+    poster: posterOf(r.poster),
+    score: r.score != null ? Number(r.score) : null,
+    overview: r.overview ? String(r.overview) : r.description ? String(r.description) : null,
+    backdrop: posterOf(r.backdrop),
+    imdbId: r.imdb_id ? String(r.imdb_id) : null,
+    genres,
+    runtime: r.runtime != null ? Number(r.runtime) : null,
+  };
+}
+
+export function buildScrobblePayload(p: ScrobblePayload): Record<string, unknown> {
+  // Trakt-style consumer payload (shape proven by Fynix Hub against live MDBList).
+  if (p.mediaType === 'movie') {
+    return { movie: { ids: { tmdb: p.tmdbId } }, progress: p.progressPct, app_name: MDB_APP_NAME };
+  }
+  return {
+    show: { ids: { tmdb: p.tmdbId }, season: p.season, episode: p.episode },
+    progress: p.progressPct,
+    app_name: MDB_APP_NAME,
+  };
+}
+
+// ── public API ──
+
+export async function mdblistSearch(q: string, mediaType: 'movie' | 'show'): Promise<MdbTitle[]> {
+  const query = q.trim();
+  if (!query) return [];
+  const { data } = await cachedStale(
+    `search:${mediaType}:${query.toLowerCase()}`,
+    10 * 60_000,
+    () => mdblistApi<{ search?: unknown[] }>(`/search/${mediaType}?query=${encodeURIComponent(query)}&limit=24`),
+  );
+  return (data?.search ?? []).map((it) => mapSearchItem(it, mediaType)).filter((t): t is MdbTitle => t !== null);
+}
+
+export async function mdblistUpNext(): Promise<UpNextItem[]> {
+  const { data } = await cachedStale('upnext', 15 * 60_000, () =>
+    mdblistApi<{ items?: unknown[] }>('/upnext?limit=20&hide_unreleased=true'),
+  );
+  return (data?.items ?? []).map(mapUpnextItem).filter((t): t is UpNextItem => t !== null);
+}
+
+export async function mdblistDetail(mediaType: 'movie' | 'show', tmdbId: number): Promise<MdbDetail | null> {
+  const { data } = await cachedStale(`detail:${mediaType}:${tmdbId}`, 60 * 60_000, () =>
+    mdblistApi<unknown>(`/tmdb/${mediaType}/${tmdbId}/?append_to_response=poster`),
+  );
+  return mapDetail(data, mediaType);
+}
+
+export async function mdblistResume(): Promise<ResumePoint[]> {
+  const { data } = await cachedStale('resume', 5 * 60_000, () => mdblistApi<unknown[]>('/sync/playback'));
+  if (!Array.isArray(data)) return [];
+  const out: ResumePoint[] = [];
+  for (const raw of data) {
+    const p = raw as Record<string, unknown>;
+    const movie = p.movie as Record<string, unknown> | undefined;
+    const show = p.show as Record<string, unknown> | undefined;
+    const ids = (p.ids ?? movie?.ids ?? show?.ids ?? {}) as Record<string, unknown>;
+    const tmdb = Number(ids.tmdb ?? 0);
+    if (!tmdb) continue;
+    const ep = p.episode;
+    const epObj = typeof ep === 'object' && ep ? (ep as Record<string, unknown>) : null;
+    const progressPct = Number(p.progress ?? 0);
+    const durationSec = p.duration != null ? Number(p.duration) : null;
+    out.push({
+      tmdbId: tmdb,
+      mediaType: movie || p.media_type === 'movie' ? 'movie' : 'tv',
+      season: p.season != null ? Number(p.season) : epObj?.season != null ? Number(epObj.season) : null,
+      episode: typeof ep === 'number' ? ep : epObj?.number != null ? Number(epObj.number) : null,
+      progressPct,
+      positionSec:
+        progressPct > 0 && durationSec ? Math.round((progressPct / 100) * durationSec) : p.position != null ? Number(p.position) : null,
+      durationSec,
+    });
+  }
+  return out;
+}
+
+/** Scrobble v2 with v1 fallback (v1 shape proven by Fynix Hub). 409 = duplicate → done. */
+export async function mdblistScrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<void> {
+  const body = buildScrobblePayload(payload);
+  try {
+    await mdblistApi(`/v2/scrobble/${action}`, { method: 'POST', body });
+  } catch (e) {
+    if (e instanceof MdblistError && e.status === 409) return; // duplicate — treat as done
+    if (e instanceof MdblistError && e.status === 404) {
+      await mdblistApi(`/scrobble/${action}`, { method: 'POST', body }); // v1 fallback
+      return;
+    }
+    throw e;
+  }
+}
+
+export async function mdblistHomeRows(): Promise<HomeRow[]> {
+  const rows: HomeRow[] = [];
+  const official = async (mediaType: 'movie' | 'show'): Promise<HomeRow | null> => {
+    const { data } = await cachedStale(`official-lists:${mediaType}`, 60 * 60_000, () =>
+      mdblistApi<Array<{ slug?: string; name?: string }>>(`/lists/official?mediatype=${mediaType}`),
+    );
+    const first = Array.isArray(data) ? data[0] : null;
+    if (!first?.slug) return null;
+    const items = await cachedStale(`official-items:${mediaType}:${first.slug}`, 30 * 60_000, () =>
+      mdblistApi<{ movies?: unknown[]; shows?: unknown[] }>(
+        `/lists/official/${first.slug}/items?limit=20&append_to_response=poster`,
+      ),
+    );
+    const raw = mediaType === 'movie' ? items.data?.movies : items.data?.shows;
+    return {
+      id: `official-${mediaType}`,
+      title: String(first.name ?? (mediaType === 'movie' ? 'Popular Movies' : 'Popular Shows')),
+      items: (raw ?? []).map((it) => mapSearchItem(it, mediaType)).filter((t): t is MdbTitle => t !== null),
+    };
+  };
+  const recommended = async (): Promise<HomeRow | null> => {
+    const { data } = await cachedStale('recommended', 60 * 60_000, () =>
+      mdblistApi<{ sections?: Array<Record<string, unknown>> }>('/lists/recommended'),
+    );
+    const sections = data?.sections ?? [];
+    const sec = sections[0] as { section?: string; slug?: string; title?: string; name?: string; items?: unknown[] } | undefined;
+    if (!sec) return null;
+    let rawItems = sec.items;
+    const slug = sec.section ?? sec.slug;
+    if ((!rawItems || rawItems.length === 0) && slug) {
+      const items = await cachedStale(`recommended-items:${slug}`, 30 * 60_000, () =>
+        mdblistApi<{ movies?: unknown[]; shows?: unknown[] }>(`/lists/recommended/${slug}/items?limit=20&append_to_response=poster`),
+      );
+      rawItems = [...(items.data?.movies ?? []), ...(items.data?.shows ?? [])];
+    }
+    return {
+      id: 'recommended',
+      title: String(sec.title ?? sec.name ?? 'Recommended'),
+      items: (rawItems ?? []).map((it) => mapSearchItem(it, 'movie' in (it as object) ? 'movie' : 'show')).filter((t): t is MdbTitle => t !== null),
+    };
+  };
+  const results = await Promise.allSettled([official('movie'), official('show'), recommended()]);
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value && r.value.items.length > 0) rows.push(r.value);
+  }
+  return rows;
+}

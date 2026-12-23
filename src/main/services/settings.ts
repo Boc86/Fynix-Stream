@@ -9,6 +9,12 @@ import path from 'node:path';
 
 let db: DatabaseSync | null = null;
 
+/** Internal handle for sibling services (mdblist cache table). Main-process only. */
+export function getDb(): DatabaseSync {
+  if (!db) throw new Error('settings db not initialized');
+  return db;
+}
+
 export function initSettingsDb(dbPath: string): void {
   if (db) closeSettingsDb();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });

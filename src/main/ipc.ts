@@ -3,7 +3,18 @@
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import { getSetting, setSetting } from './services/settings';
 import { getVylaStatus, resolveSources } from './services/vyla';
-import type { ResolveOptions } from '../shared/types';
+import {
+  hasMdblistKey,
+  mdblistBudget,
+  mdblistDetail,
+  mdblistHomeRows,
+  mdblistResume,
+  mdblistScrobble,
+  mdblistSearch,
+  mdblistUpNext,
+  setMdblistKey,
+} from './services/mdblist';
+import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set(['tmdbApiKey', 'onboardingDone', 'lastProfileId']);
@@ -25,4 +36,24 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       if (win && !win.isDestroyed()) win.webContents.send('vyla:sources', s);
     });
   });
+
+  // MDBList — discovery/tracking (plan D4). Key onboarding: mdblist:setKey once per profile.
+  ipcMain.handle('mdblist:hasKey', () => hasMdblistKey());
+  ipcMain.handle('mdblist:setKey', (_e, key: string) => {
+    setMdblistKey(key);
+    return hasMdblistKey();
+  });
+  ipcMain.handle('mdblist:budget', () => mdblistBudget());
+  ipcMain.handle('mdblist:search', (_e, q: string, mediaType: 'movie' | 'show') =>
+    mdblistSearch(q, mediaType),
+  );
+  ipcMain.handle('mdblist:home', () => mdblistHomeRows());
+  ipcMain.handle('mdblist:detail', (_e, mediaType: 'movie' | 'show', tmdbId: number) =>
+    mdblistDetail(mediaType, tmdbId),
+  );
+  ipcMain.handle('mdblist:upnext', () => mdblistUpNext());
+  ipcMain.handle('mdblist:resume', () => mdblistResume());
+  ipcMain.handle('mdblist:scrobble', (_e, action: 'start' | 'pause' | 'stop', payload: ScrobblePayload) =>
+    mdblistScrobble(action, payload),
+  );
 }

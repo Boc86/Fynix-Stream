@@ -29,3 +29,56 @@ export interface FynixApi {
   /** Subscribe to a main->renderer event; returns an unsubscribe function. */
   on(channel: string, cb: (...args: unknown[]) => void): () => void;
 }
+
+// ── MDBList (discovery/tracking; plan D4 — replaces TMDB entirely) ──
+
+export interface MdbTitle {
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  year: number | null;
+  poster: string | null;
+  score: number | null;
+}
+
+export interface MdbDetail extends MdbTitle {
+  overview: string | null;
+  backdrop: string | null;
+  imdbId: string | null;
+  genres: string[] | null;
+  runtime: number | null;
+}
+
+export interface UpNextItem {
+  tmdbId: number;
+  title: string;
+  poster: string | null;
+  season: number | null;
+  episode: number | null;
+  episodeTitle: string | null;
+  lastWatchedAt: string | null;
+}
+
+export interface HomeRow {
+  id: string;
+  title: string;
+  items: MdbTitle[];
+}
+
+export interface ResumePoint {
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  season: number | null;
+  episode: number | null;
+  progressPct: number;
+  positionSec: number | null;
+  durationSec: number | null;
+}
+
+export interface ScrobblePayload {
+  mediaType: 'movie' | 'tv';
+  tmdbId: number;
+  season?: number;
+  episode?: number;
+  progressPct: number;
+}
