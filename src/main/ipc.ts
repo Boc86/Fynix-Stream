@@ -45,6 +45,15 @@ import {
   nextInGroup,
 } from './services/iptv/catalog';
 import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
+import {
+  epgGuide,
+  epgNowNext,
+  epgProgramme,
+  epgStatus,
+  getEnabledSources,
+  refreshEpg,
+  setEnabledSources,
+} from './services/epg';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set(['tmdbApiKey', 'onboardingDone', 'lastProfileId']);
@@ -162,5 +171,18 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!prof) return null;
     if (channelId !== undefined) setLastChannel(prof.id, channelId);
     return getLastChannel(prof.id);
+  });
+
+  // EPG (guide data): status/queries for LiveTV + source management for Settings.
+  ipcMain.handle('epg:status', () => epgStatus());
+  ipcMain.handle('epg:nowNext', (_e, channelIds?: number[]) => epgNowNext(channelIds));
+  ipcMain.handle('epg:guide', (_e, channelIds: number[], from: number, to: number) =>
+    epgGuide(Array.isArray(channelIds) ? channelIds.map(Number) : [], Number(from) || 0, Number(to) || 0),
+  );
+  ipcMain.handle('epg:programme', (_e, id: number) => epgProgramme(Number(id)));
+  ipcMain.handle('epg:refresh', () => refreshEpg());
+  ipcMain.handle('epg:setSources', (_e, ids: string[]) => {
+    setEnabledSources(Array.isArray(ids) ? ids.map(String) : []);
+    return getEnabledSources().map((s) => s.id);
   });
 }

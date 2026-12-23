@@ -8,6 +8,8 @@ export type IptvChannel = {
   group: string;
   logo?: string;
   tvgId?: string;
+  /** tvg-name attribute — kept for EPG name-fuzzy matching when tvg-id is absent. */
+  tvgName?: string;
   /** From #EXTVLCOPT / #EXTHTTP lines — replayed by the main-process proxy on 403. */
   headers?: Record<string, string>;
 };
@@ -29,6 +31,7 @@ export function parseM3u(text: string): IptvChannel[] {
         group: a['group-title'] || 'Ungrouped',
         logo: a['tvg-logo'],
         tvgId: a['tvg-id'],
+        tvgName: a['tvg-name'],
       };
     } else if (line.startsWith('#EXTVLCOPT')) {
       // real-world form is "#EXTVLCOPT:http-user-agent=..." (colon) or "#EXTVLCOPT http-user-agent=..."

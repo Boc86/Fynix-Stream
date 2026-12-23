@@ -5,6 +5,7 @@ import { registerIpc } from './main/ipc';
 import { closeSettingsDb, initSettingsDb } from './main/services/settings';
 import { closeProfiles, initProfiles } from './main/services/profiles';
 import { closeIptvCatalog, initIptvCatalog } from './main/services/iptv/catalog';
+import { closeEpgDb, initEpg, stopEpg } from './main/services/epg';
 import { startIptvRefresh, stopIptvRefresh } from './main/services/iptv/playlists';
 import { startVyla, stopVyla } from './main/services/vyla';
 
@@ -63,6 +64,9 @@ app.whenReady().then(() => {
   initProfiles(app.getPath('userData'));
   // IPTV channel catalog shares app.db (global, not per-profile).
   initIptvCatalog(path.join(app.getPath('userData'), 'app.db'));
+  // EPG guide (global): downloads/parses XMLTV feeds, matches channels, serves
+  // now/next + timeline queries. Refresh runs in the background after startup.
+  initEpg((p) => mainWindow?.webContents.send('epg:progress', p));
   registerIpc(() => mainWindow);
   createWindow();
   // Vyla child starts in the background; UI degrades gracefully until it's ready.
@@ -77,6 +81,8 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   stopVyla();
   stopIptvRefresh();
+  stopEpg();
+  closeEpgDb();
   closeSettingsDb();
   closeProfiles();
   closeIptvCatalog();

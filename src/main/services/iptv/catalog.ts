@@ -12,6 +12,10 @@ export type ChannelRow = {
   url: string;
   group: string;
   logo: string | null;
+  /** tvg-id attribute — primary key for EPG channel matching. */
+  tvgId: string | null;
+  /** tvg-name attribute — fallback for EPG name-fuzzy matching. */
+  tvgName: string | null;
   headers: Record<string, string> | null;
   playlist: string;
   lastSeen: number;
@@ -22,6 +26,10 @@ export type ChannelQuery = {
   group?: string;
   query?: string;
   favorites?: number[];
+  /** Per-profile hidden channels — excluded via a temp table (handles big lists). */
+  excludeIds?: number[];
+  /** Restrict to these ids (renderer re-sorts into favorite order). */
+  ids?: number[];
   limit?: number;
   offset?: number;
 };
@@ -39,6 +47,8 @@ type Row = {
   url: string;
   grp: string;
   logo: string | null;
+  tvg_id: string | null;
+  tvg_name: string | null;
   headers: string | null;
   playlist: string;
   last_seen: number;
@@ -60,6 +70,8 @@ function mapRow(r: Row): ChannelRow {
     url: r.url,
     group: r.grp,
     logo: r.logo,
+    tvgId: r.tvg_id ?? null,
+    tvgName: r.tvg_name ?? null,
     headers,
     playlist: r.playlist,
     lastSeen: r.last_seen,
@@ -79,14 +91,22 @@ export function initIptvCatalog(dbPath: string): void {
       url TEXT NOT NULL UNIQUE,
       grp TEXT NOT NULL DEFAULT 'Ungrouped',
       logo TEXT,
+      tvg_id TEXT,
+      tvg_name TEXT,
       headers TEXT,
       playlist TEXT NOT NULL,
       last_seen INTEGER NOT NULL,
       dead INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_channels_grp ON channels(grp, dead);
+    CREATE INDEX IF NOT EXISTS idx_channels_tvgid ON channels(tvg_id);
     CREATE TABLE IF NOT EXISTS iptv_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+  // Migration: add tvg columns to catalogs created before EPG support.
+  const cols = db.prepare('PRAGMA table_info(channels)').all() as Array<{ name: string }>;
+  const have = new Set(cols.map((c) => c.name));
+  if (!have.has('tvg_id')) db.exec('ALTER TABLE channels ADD COLUMN tvg_id TEXT');
+  if (!have.has('tvg_name')) db.exec('ALTER TABLE channels ADD COLUMN tvg_name TEXT');
 }
 
 export function closeIptvCatalog(): void {
@@ -102,12 +122,14 @@ export function upsertChannels(playlist: string, channels: IptvChannel[], seenAt
   d.exec('BEGIN');
   try {
     const stmt = d.prepare(`
-      INSERT INTO channels (name, url, grp, logo, headers, playlist, last_seen, dead)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      INSERT INTO channels (name, url, grp, logo, tvg_id, tvg_name, headers, playlist, last_seen, dead)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
       ON CONFLICT(url) DO UPDATE SET
         name = excluded.name,
         grp = excluded.grp,
         logo = excluded.logo,
+        tvg_id = excluded.tvg_id,
+        tvg_name = excluded.tvg_name,
         headers = excluded.headers,
         playlist = excluded.playlist,
         last_seen = excluded.last_seen,
@@ -119,6 +141,8 @@ export function upsertChannels(playlist: string, channels: IptvChannel[], seenAt
         c.url,
         c.group,
         c.logo ?? null,
+        c.tvgId ?? null,
+        c.tvgName ?? null,
         c.headers ? JSON.stringify(c.headers) : null,
         playlist,
         seenAt,
@@ -150,6 +174,7 @@ export function listGroups(): Array<{ group: string; count: number }> {
 }
 
 export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
+  const d = ensure();
   const where: string[] = ['dead = 0'];
   const args: Array<string | number> = [];
   if (opts.group) {
@@ -165,10 +190,24 @@ export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
     where.push(`id IN (${opts.favorites.map(() => '?').join(', ')})`);
     args.push(...opts.favorites);
   }
+  if (opts.ids) {
+    if (opts.ids.length === 0) return [];
+    where.push(`id IN (${opts.ids.map(() => '?').join(', ')})`);
+    args.push(...opts.ids);
+  }
+  if (opts.excludeIds && opts.excludeIds.length) {
+    // Temp-table exclusion: hidden lists can run into the thousands, too big
+    // for an IN (…) parameter list.
+    d.exec('CREATE TEMP TABLE IF NOT EXISTS _excluded (id INTEGER PRIMARY KEY)');
+    d.exec('DELETE FROM _excluded');
+    const st = d.prepare('INSERT INTO _excluded (id) VALUES (?)');
+    for (const id of opts.excludeIds) st.run(id);
+    where.push('id NOT IN (SELECT id FROM _excluded)');
+  }
   where.push('1=1'); // keeps the builder simple; harmless
   const limit = Math.min(opts.limit ?? 500, 5000);
   const offset = opts.offset ?? 0;
-  const rows = ensure()
+  const rows = d
     .prepare(`SELECT * FROM channels WHERE ${where.join(' AND ')} ORDER BY name LIMIT ? OFFSET ?`)
     .all(...args, limit, offset) as Row[];
   return rows.map(mapRow);
@@ -196,6 +235,14 @@ export function nextInGroup(id: number, dir: 1 | -1): ChannelRow | null {
 
 export function markDead(id: number): void {
   ensure().prepare('UPDATE channels SET dead = 1 WHERE id = ?').run(id);
+}
+
+/** All live channels' matching keys (no pagination) — used by the EPG matcher. */
+export function listAllChannelKeys(): Array<{ id: number; name: string; tvgId: string | null; tvgName: string | null }> {
+  const rows = ensure()
+    .prepare('SELECT id, name, tvg_id, tvg_name FROM channels WHERE dead = 0')
+    .all() as Array<{ id: number; name: string; tvg_id: string | null; tvg_name: string | null }>;
+  return rows.map((r) => ({ id: r.id, name: r.name, tvgId: r.tvg_id, tvgName: r.tvg_name }));
 }
 
 export function channelCount(): number {

@@ -188,3 +188,68 @@ export const iptvToggleFavorite = (id: number, fav: boolean) => call<number[]>('
 export const iptvLastChannel = (id?: number) => call<number | null>('iptv:lastChannel', null, id);
 export const iptvNeighbor = (id: number, dir: 1 | -1) => call<IptvChannelRow | null>('iptv:neighbor', null, id, dir);
 export const iptvChannel = (id: number) => call<IptvChannelRow | null>('iptv:channel', null, id);
+// ---- EPG (electronic program guide) ----
+
+export interface EpgProgramme {
+  id: number;
+  channelId: string;
+  title: string | null;
+  subTitle: string | null;
+  descr: string | null;
+  /** unix seconds */
+  start: number;
+  stop: number;
+}
+export interface EpgNowNext {
+  channelId: number;
+  now: EpgProgramme | null;
+  next: EpgProgramme | null;
+}
+export interface EpgSourceStatus {
+  id: string;
+  label: string;
+  enabled: boolean;
+  error: string | null;
+  downloaded: boolean;
+}
+export interface EpgStatus {
+  refreshing: boolean;
+  lastRefresh: number | null;
+  programmes: number;
+  mapped: number;
+  totalChannels: number;
+  sources: EpgSourceStatus[];
+}
+export interface EpgProgress {
+  phase: 'download' | 'parse' | 'match' | 'done' | 'error';
+  source?: string;
+  message: string;
+}
+export interface EpgRefreshSummary {
+  sources: number;
+  programmes: number;
+  mapped: number;
+  seconds: number;
+}
+
+export const epgStatus = () =>
+  call<EpgStatus>('epg:status', {
+    refreshing: false,
+    lastRefresh: null,
+    programmes: 0,
+    mapped: 0,
+    totalChannels: 0,
+    sources: [],
+  });
+export const epgNowNext = (channelIds?: number[]) => call<EpgNowNext[]>('epg:nowNext', [], channelIds);
+export const epgGuide = (channelIds: number[], from: number, to: number) =>
+  call<Record<number, EpgProgramme[]>>('epg:guide', {}, channelIds, from, to);
+export const epgProgramme = (id: number) => call<EpgProgramme | null>('epg:programme', null, id);
+export const epgRefresh = () =>
+  call<EpgRefreshSummary>('epg:refresh', { sources: 0, programmes: 0, mapped: 0, seconds: 0 });
+export const epgSetSources = (ids: string[]) => call<string[]>('epg:setSources', [], ids);
+export function onEpgProgress(cb: (p: EpgProgress) => void): () => void {
+  const a = bridge();
+  if (!a) return () => {};
+  return a.on('epg:progress', (p) => cb(p as EpgProgress));
+}
