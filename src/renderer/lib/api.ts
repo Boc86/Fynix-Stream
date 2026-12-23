@@ -43,6 +43,38 @@ export const vylaStatus = () => call<VylaStatus | null>('vyla:status', null);
 export const hasMdbKey = () => call<boolean>('mdblist:hasKey', false);
 export const setMdbKey = (key: string) => call<boolean>('mdblist:setKey', false, key);
 
+// MDBList OAuth (device code) — preferred sign-in; API-key param is the fallback.
+export interface MdbOauthStatus {
+  connected: boolean;
+  expiresAt: number | null;
+  hasClientId: boolean;
+}
+export interface MdbDeviceLogin {
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  expiresIn: number;
+}
+export interface MdbOauthEvent {
+  stage: string;
+  userCode?: string;
+  verificationUri?: string;
+  verificationUriComplete?: string;
+  expiresIn?: number;
+  interval?: number;
+  message?: string;
+}
+const OFFLINE_STATUS: MdbOauthStatus = { connected: false, expiresAt: null, hasClientId: false };
+export const mdbOauthStatus = () => call<MdbOauthStatus>('mdblist:oauthStatus', OFFLINE_STATUS);
+export const mdbSetClientId = (id: string) => call<MdbOauthStatus>('mdblist:setClientId', OFFLINE_STATUS, id);
+export const mdbOauthStart = () => call<MdbDeviceLogin | null>('mdblist:oauthStart', null);
+export const mdbOauthDisconnect = () => call<boolean>('mdblist:oauthDisconnect', false);
+export function onMdbOauthEvent(cb: (ev: MdbOauthEvent) => void): () => void {
+  const a = bridge();
+  if (!a) return () => {};
+  return a.on('mdblist:oauthEvent', (ev) => cb(ev as MdbOauthEvent));
+}
+
 /** MDBList scrobble. 409 duplicates are swallowed main-side → success. */
 export async function scrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<boolean> {
   const a = bridge();

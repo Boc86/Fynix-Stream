@@ -14,6 +14,14 @@ import {
   mdblistUpNext,
   setMdblistKey,
 } from './services/mdblist';
+import {
+  disconnect as oauthDisconnect,
+  getTokens,
+  oauthStatus,
+  setClientId as oauthSetClientId,
+  setOauthNotifier,
+  startDeviceLogin,
+} from './services/mdblist-oauth';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
@@ -59,10 +67,26 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   });
 
   // MDBList — discovery/tracking (plan D4). Key onboarding: mdblist:setKey once per profile.
-  ipcMain.handle('mdblist:hasKey', () => hasMdblistKey());
+  ipcMain.handle('mdblist:hasKey', () => hasMdblistKey() || !!getTokens());
   ipcMain.handle('mdblist:setKey', (_e, key: string) => {
     setMdblistKey(key);
-    return hasMdblistKey();
+    return hasMdblistKey() || !!getTokens();
+  });
+
+  // MDBList OAuth — device-code login (official flow for desktop/TV apps).
+  setOauthNotifier((ev) => {
+    const w = getWindow();
+    if (w && !w.isDestroyed()) w.webContents.send('mdblist:oauthEvent', ev);
+  });
+  ipcMain.handle('mdblist:oauthStatus', () => oauthStatus());
+  ipcMain.handle('mdblist:setClientId', (_e, id: string) => {
+    oauthSetClientId(String(id ?? ''));
+    return oauthStatus();
+  });
+  ipcMain.handle('mdblist:oauthStart', () => startDeviceLogin());
+  ipcMain.handle('mdblist:oauthDisconnect', async () => {
+    await oauthDisconnect();
+    return true;
   });
   ipcMain.handle('mdblist:budget', () => mdblistBudget());
   ipcMain.handle('mdblist:search', (_e, q: string, mediaType: 'movie' | 'show') =>
