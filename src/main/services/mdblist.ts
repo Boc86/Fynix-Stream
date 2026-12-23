@@ -156,7 +156,10 @@ async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body
       method: init.method ?? 'GET',
       headers: {
         'User-Agent': UA,
-        Accept: 'application/json',
+        Accept: 'application/json, text/plain, */*',
+        // Hub-parity browser headers — Cloudflare bot protection upstream
+        Origin: 'https://mdblist.com',
+        Referer: 'https://mdblist.com/',
         ...(oauthToken ? { Authorization: authValue } : {}),
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       },

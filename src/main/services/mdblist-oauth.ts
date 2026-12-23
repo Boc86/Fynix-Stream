@@ -39,6 +39,7 @@ export function setOauthNotifier(fn: Notifier | null): void {
 }
 
 function emit(ev: Record<string, unknown>): void {
+  console.log('[mdblist-oauth]', String(ev.stage), JSON.stringify(ev).slice(0, 220));
   try {
     notifier?.(ev);
   } catch {
@@ -105,7 +106,15 @@ export function oauthStatus(): OauthStatus {
 async function postForm(url: string, body: Record<string, string>): Promise<Record<string, unknown>> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json, text/plain, */*',
+      // Hub-parity browser headers: MDBList sits behind Cloudflare bot
+      // protection and rejects bare client fingerprints.
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Origin: 'https://mdblist.com',
+      Referer: 'https://mdblist.com/',
+    },
     body: new URLSearchParams(body).toString(),
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -230,6 +239,7 @@ function schedulePoll(me: NonNullable<typeof pending>, delayMs: number): void {
         return;
       }
       const err = String(data.error || '');
+      if (err && err !== 'authorization_pending') console.log('[mdblist-oauth] poll error:', err);
       if (err === 'authorization_pending') {
         schedulePoll(me, me.interval * 1000);
         return;
