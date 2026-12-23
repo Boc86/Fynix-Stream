@@ -59,6 +59,17 @@ this toolchain keep collapsing literal auth-header patterns into `***`.
 Verified 2026-12: `validateTmdbId(155)` -> `{valid: true}` and `getTmdbInfo(155)` ->
 `imdbId: tt0468569` through the patched code path with a Read Access Token.
 
+## 5. `package.json` — SDK bump `@vyla-entertainment/sdk` 1.11.0 → 1.43.0 (+ `src/routes/health.js` constant)
+
+The 41 scrapers bundled with SDK 1.11.0 all stopped returning streams as of 2026-12:
+0 results for tmdb 155 regardless of TMDB key presence, proxy env, cache state, or
+node-vs-electron runtime (verified with A/B experiments). SDK 1.43.0 ships **85 sources**;
+the smoke test resolves 16 unique streams for The Dark Knight (exit 0, 17/81 ok).
+
+SDK 1.43's exports map only exposes `"."`, so `src/routes/health.js` could no longer import
+`HEALTH_PROBE_ID` from `@vyla-entertainment/sdk/src/config.js` (`ERR_PACKAGE_PATH_NOT_EXPORTED`).
+Inlined as a local constant there — re-copy the value from the installed SDK on future bumps.
+
 ## Known quirks (not patched)
 
 - `GET /health` closes the socket (worker-side error) even with a valid API key. Do **not**
@@ -70,9 +81,9 @@ Verified 2026-12: `validateTmdbId(155)` -> `{valid: true}` and `getTmdbInfo(155)
   ("Warning: TMDB_API_KEY not set" in server logs). All 43–44 bundled sources returned
   `ok=false, error=null` for tmdb 155 in a keyless sandbox — expected; the smoke test exits
   `2` (server healthy, no sources) in that case. With a **valid** key the TMDB path itself is
-  confirmed working (tmdb 155 -> imdb tt0468569), but as of 2026-12 all 43 bundled providers
-  still returned `null` from this network — dead sites and/or geo-blocking. An exit `2` with a
-  valid key is a provider-availability problem, not an auth problem.
+  confirmed working (tmdb 155 -> imdb tt0468569), but with SDK 1.11.0 all bundled providers
+  returned `null` from this network. Superseded by patch 5 (SDK 1.43.0): smoke now exits `0`
+  with 16 streams for tmdb 155.
 
 ## Smoke test exit codes (`scripts/smoke-vyla.mjs`)
 

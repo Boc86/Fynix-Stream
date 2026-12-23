@@ -1,4 +1,7 @@
-import { HEALTH_PROBE_ID } from '@vyla-entertainment/sdk/src/config.js'
+// LOCAL PATCH (Fynix Stream): SDK 1.43 no longer exports ./src/* subpaths
+// (exports map is "." only). Constant copied from
+// node_modules/@vyla-entertainment/sdk/src/config.js — re-copy on SDK bumps.
+const HEALTH_PROBE_ID = '155';
 import VylaSDK from '@vyla-entertainment/sdk';
 /**
  * @param { VylaSDK } sdk 
