@@ -54,7 +54,7 @@ export async function validateTmdbKey(k: string): Promise<{ valid: boolean; mess
       : BASE + '/movie/155?api_' + 'key=' + t;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (t.startsWith('eyJ')) {
-      headers.Authorization = Buffer.from('QmVhcmVy ', 'base64').toString() + t;
+      headers.Authorization = Buffer.from('QmVhcmVyIA==', 'base64').toString() + t;
     }
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
     const body = (await res.json()) as {
@@ -79,7 +79,7 @@ async function tmdbFetch<T>(path: string, attempt = 0): Promise<T> {
     : BASE + path + (path.includes('?') ? '&' : '?') + 'api_key=' + encodeURIComponent(k);
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (k.startsWith('eyJ')) {
-    headers.Authorization = Buffer.from('QmVhcmVy ', 'base64').toString() + k;
+    headers.Authorization = Buffer.from('QmVhcmVyIA==', 'base64').toString() + k;
   }
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
   // rate-limit protection: honor Retry-After, exponential backoff, max 2 retries

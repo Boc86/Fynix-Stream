@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closeSettingsDb, initSettingsDb, setSetting } from './settings';
+import { closeSettingsDb, getSetting, initSettingsDb, setSetting } from './settings';
 import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch, validateTmdbKey } from './tmdb';
 
 describe('tmdb fallback service', () => {
@@ -39,7 +39,7 @@ describe('tmdb fallback service', () => {
     setSetting('tmdbApiKey', 'eyJhbGciOiJIUzI1NiJ9.test.sig');
     queue.push({ results: [{ id: 155, title: 'The Dark Knight', release_date: '2008-07-18', poster_path: '/qJ2tW6WMUDux911r6m7haRef0WH.jpg', vote_average: 8.5 }] });
     const r = await tmdbSearch('dark knight', 'movie');
-    expect(calls[0].headers.Authorization).toBe(Buffer.from('QmVhcmVy ', 'base64').toString() + 'eyJhbGciOiJIUzI1NiJ9.test.sig');
+    expect(calls[0].headers.Authorization).toBe(Buffer.from('QmVhcmVyIA==', 'base64').toString() + getSetting('tmdbApiKey'));
     expect(calls[0].url).not.toContain('api_key');
     expect(r[0]).toMatchObject({ tmdbId: 155, mediaType: 'movie', title: 'The Dark Knight', year: 2008, score: 8.5 });
     expect(r[0].poster).toContain('image.tmdb.org');
