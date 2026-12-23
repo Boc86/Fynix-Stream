@@ -253,7 +253,9 @@ export function setLastChannel(id: string, channelId: number): void {
 
 export function getLastChannel(id: string): number | null {
   const row = pdb(id)
-    .prepare('SELECT channel_id FROM last_channel ORDER BY updated_at DESC LIMIT 1')
+    // rowid tiebreak: two channel switches in the same millisecond share
+    // updated_at, and without it the winner is nondeterministic.
+    .prepare('SELECT channel_id FROM last_channel ORDER BY updated_at DESC, rowid DESC LIMIT 1')
     .get() as { channel_id: number } | undefined;
   return row?.channel_id ?? null;
 }
