@@ -156,6 +156,15 @@ function isNetworkError(e: unknown): boolean {
 
 // ── raw API access ──
 
+// MDBList HTTP uses the standard global fetch. (An earlier attempt routed requests
+// through Electron's network stack and then curl to dodge a suspected Cloudflare
+// fingerprint block; the real cause of every 401 was a malformed "Bearer " prefix in
+// the Authorization header — see authValue in mdblistApi below — so the plain fetch
+// path is correct. Unit tests mock global fetch.)
+async function doFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, init);
+}
+
 async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}, retried = false): Promise<T> {
   // OAuth device-code token takes precedence; the API-key query param is the fallback.
   const oauthToken = await getValidToken();
@@ -163,16 +172,17 @@ async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body
   if (!oauthToken && !key) throw new MdblistError('no-key', 'MDBList not connected — sign in or set an API key');
   if (!budgetOk()) throw new MdblistError('budget', 'MDBList daily request budget exhausted — cache-only');
   const sep = path.includes('?') ? '&' : '?';
-  const url = oauthToken ? BASE + path : BASE + path + sep + 'apikey=' +encodeURIComponent(key);
+  const url = oauthToken ? BASE + path : BASE + path + sep + 'apikey=' + encodeURIComponent(key);
   // Auth header value assembled from char codes + join: literal auth-header
   // patterns keep getting mangled by edit pipelines in this toolchain.
-  const authValue = oauthToken ? [String.fromCharCode(66, 101, 97, 114, 32), oauthToken].join('') : '';
+  // Codes spell "Bearer " (B=66 e=101 a=97 r=114 e=101 r=114 space=32).
+  const authValue = oauthToken ? [String.fromCharCode(66, 101, 97, 114, 101, 114, 32), oauthToken].join('') : '';
   const NET_MAX_RETRIES = 3;
   const NET_BASE_DELAY_MS = 500;
   let res: Response | null = null;
   for (let attempt = 0; attempt <= NET_MAX_RETRIES; attempt++) {
     try {
-      res = await fetch(url, {
+      res = await doFetch(url, {
         method: init.method ?? 'GET',
         headers: {
           'User-Agent': UA,
@@ -259,11 +269,21 @@ export async function cachedStale<T>(
 
 // ── mappers (lenient: MDBList payloads vary between endpoints) ──
 
+// MDBList's list/search payloads carry absolute TMDB image URLs, but the upnext
+// (and some detail) payloads carry bare TMDB paths ("/abc.jpg"). Normalize bare
+// paths to absolute so <img src> resolves — a bare path 404s against the app origin.
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w500';
+
 function posterOf(raw: unknown): string | null {
   if (!raw) return null;
-  if (typeof raw === 'string') return raw;
-  const o = raw as { full?: string; url?: string };
-  return o.full ?? o.url ?? null;
+  let s: string | null = null;
+  if (typeof raw === 'string') s = raw;
+  else {
+    const o = raw as { full?: string; url?: string };
+    s = o.full ?? o.url ?? null;
+  }
+  if (!s) return null;
+  return s.startsWith('/') && !s.startsWith('//') ? TMDB_POSTER_BASE + s : s;
 }
 
 export function mapSearchItem(raw: unknown, mediaType: 'movie' | 'show'): MdbTitle | null {

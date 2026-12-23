@@ -46,6 +46,14 @@ describe('mdblist mappers', () => {
     expect(mapUpnextItem({ show: {} })).toBeNull();
   });
 
+  it('normalizes bare TMDB poster paths (real upnext shape) to absolute URLs', () => {
+    const item = {
+      show: { title: 'Crime in Progress', ids: { tmdb: 308762 }, poster: '/1sfAau6iipRgi671BtVbYYHEfgU.jpg' },
+      next_episode: { season: 1, episode: 3, title: 'Twin Baby Abduction' },
+    };
+    expect(mapUpnextItem(item)?.poster).toBe('https://image.tmdb.org/t/p/w500/1sfAau6iipRgi671BtVbYYHEfgU.jpg');
+  });
+
   it('maps detail payloads leniently', () => {
     expect(
       mapDetail({ id: 155, title: 'The Dark Knight', year: 2008, type: 'movie', score: 8.5, imdb_id: 'tt0468569' }, 'movie'),
