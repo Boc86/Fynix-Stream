@@ -72,6 +72,16 @@ export function Settings() {
         setDevice(null);
         return;
       }
+      if (ev.stage === 'auth-cleared') {
+        // Refresh token died server-side — tokens are gone; re-prompt sign-in.
+        setStage('Session expired — sign in again');
+        setDevice(null);
+        void (async () => {
+          setMdb(await mdbOauthStatus());
+          setHasKey(await hasMdbKey());
+        })();
+        return;
+      }
       setStage(ev.message || ev.stage);
     });
     return off;

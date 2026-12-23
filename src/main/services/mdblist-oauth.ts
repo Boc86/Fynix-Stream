@@ -174,7 +174,9 @@ async function refreshTokens(t: StoredTokens): Promise<string | null> {
       return String(data.access_token);
     }
     clearTokens();
-    emit({ stage: 'error', message: String(data.error || 'refresh failed') });
+    // Hub parity: a dead refresh token must surface as 'auth-cleared' so the
+    // renderer can re-prompt for sign-in (generic 'error' is for flow failures).
+    emit({ stage: 'auth-cleared', message: String(data.error || 'refresh failed') });
     return null;
   } catch {
     // network blip — keep the old token if it is not expired yet

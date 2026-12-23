@@ -141,4 +141,16 @@ describe('mdblist-oauth (device code flow)', () => {
     expect(t).toBe('fresh-at');
     expect(fetchCalls.length).toBe(0);
   });
+
+  it('refresh failure clears tokens and emits auth-cleared (Hub parity)', async () => {
+    setClientId('cid');
+    setSetting('mdblistOauthAccess', 'old-at');
+    setSetting('mdblistOauthRefresh', 'rt-old');
+    setSetting('mdblistOauthExpiresAt', String(Date.now() - 1000));
+    fetchQueue.push({ error: 'invalid_grant' });
+    const t = await getValidToken();
+    expect(t).toBeNull();
+    expect(getTokens()).toBeNull();
+    expect(events.some((e) => e.stage === 'auth-cleared')).toBe(true);
+  });
 });
