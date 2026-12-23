@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
+import { Hero } from '@/components/Hero';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
 import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
-import type { HomeRow } from '@shared/types';
+import type { HomeRow, MdbTitle, MdbDetail } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
   return (
@@ -28,6 +29,8 @@ export function Home() {
   const [next, setNext] = useState<CardTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
+  const [featured, setFeatured] = useState<MdbTitle | null>(null);
+  const [featuredDetail, setFeaturedDetail] = useState<MdbDetail | null>(null);
   const epoch = useProfileStore((s) => s.epoch);
 
   useEffect(() => {
@@ -55,6 +58,16 @@ export function Home() {
       }
       setRows(rows2);
       setNext(cwItems);
+      // Featured hero = first title of the first populated row (trending)
+      const firstRow = rows2.find((r) => r.items.length > 0);
+      const feat = firstRow?.items[0] ?? null;
+      setFeatured(feat);
+      setFeaturedDetail(null);
+      if (feat) {
+        const det = await tmdbDetail(feat.mediaType, feat.tmdbId);
+        if (!live) return;
+        setFeaturedDetail(det);
+      }
       setLoading(false);
     })();
     return () => {
@@ -93,13 +106,14 @@ export function Home() {
         </div>
       ) : (
         <>
-          <Row title="Continue Watching" items={cw} startRow={0} idPrefix="cw" />
+          {featured ? <Hero featured={featured} detail={featuredDetail} /> : null}
+          <Row title="Continue Watching" items={cw} startRow={1} idPrefix="cw" />
           {rows.map((row, i) => (
             <Row
               key={row.id}
               title={row.title}
               items={row.items.map(fromMdbTitle)}
-              startRow={i + 1}
+              startRow={i + 2}
               idPrefix={row.id}
             />
           ))}
