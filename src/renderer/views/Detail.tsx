@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from '@/components/ui/Icon';
 import { useRouter } from '@/app/router';
 import { useFocusItem } from '@/lib/focus';
 import { resolveSources, profileResumePoints, resumePoints, scrobble, titleDetail, tmdbDetail } from '@/lib/api';
@@ -219,7 +220,11 @@ export function Detail() {
           <h1>{title}</h1>
           <div className="meta">
             {year ? <span>{year}</span> : null}
-            {score != null ? <span className="score">★ {score.toFixed(1)}</span> : null}
+            {score != null ? (
+              <span className="score">
+                <Icon name="star" /> {score.toFixed(1)}
+              </span>
+            ) : null}
             {detail?.runtime ? <span>{detail.runtime} min</span> : null}
             {detail?.genres?.length ? <span>{detail.genres.join(' · ')}</span> : null}
           </div>

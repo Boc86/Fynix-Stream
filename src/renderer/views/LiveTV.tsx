@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
+import { Icon } from '@/components/ui/Icon';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import {
   iptvChannels,
@@ -365,7 +366,7 @@ export function LiveTV() {
             data-active={favoritesOnly ? 'true' : undefined}
             onClick={() => setFavoritesOnly((f) => !f)}
           >
-            {favoritesOnly ? '★ Favorites' : '☆ All'}
+            {favoritesOnly ? 'Favorites' : 'All'}
           </button>
           <span className="livetv-count">
             {channels.length} channel{channels.length === 1 ? '' : 's'}
@@ -388,7 +389,7 @@ export function LiveTV() {
               {status && status.channels === 0
                 ? 'Playlists are still downloading — the catalog refreshes in the background (~1 min after first launch).'
                 : favoritesOnly
-                  ? 'No favorite channels yet — press ★ on a channel.'
+                  ? 'No favorite channels yet — use the star on a channel.'
                   : 'No channels match.'}
             </div>
           ) : (
@@ -421,7 +422,7 @@ export function LiveTV() {
                         void iptvToggleFavorite(ch.id, on).then((f) => setFavs(new Set(f)));
                       }}
                     >
-                      {favs.has(ch.id) ? '★' : '☆'}
+                      <Icon name="star" />
                     </button>
                   </div>
                 );

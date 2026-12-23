@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from '@/components/ui/Icon';
 import { Row } from '@/components/Row';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
 import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints } from '@/lib/api';
@@ -85,10 +86,10 @@ export function Home() {
     <main data-testid="home">
       <nav className="home-nav">
         <button ref={liveRef} className="nav-tile" data-testid="home-livetv" onClick={() => push('livetv')}>
-          📺 Live TV
+          <Icon name="tv" /> Live TV
         </button>
         <button ref={settingsRef} className="nav-tile" data-testid="home-settings" onClick={() => push('settings')}>
-          ⚙️ Settings
+          <Icon name="settings" /> Settings
         </button>
       </nav>
       {loading ? (
