@@ -15,6 +15,25 @@ const REVOKE_URL = 'https://api.mdblist.com/oauth/revoke_token/';
 const SCOPE = 'write';
 const REFRESH_SKEW_MS = 2 * 24 * 60 * 60 * 1000; // refresh when <2 days remain
 
+// Fynix Stream's MDBList Device Code app (registered at mdblist.com/developer),
+// XOR-obfuscated following the Fynix Hub precedent. This baked-in client id is
+// the default; the mdblistClientId setting can override it. Client ids are
+// public OAuth identifiers (they appear in authorize URLs) — never secrets.
+const XOR_KEY = 0xab;
+const OBFUSCATED_CLIENT_ID = [
+  229, 237, 205, 241, 209, 229, 225, 250, 155, 156, 206, 225, 209, 202, 232, 201,
+  234, 204, 193, 209, 157, 253, 158, 243, 211, 195, 146, 202, 154, 252, 226, 195,
+  219, 146, 233, 211, 194, 232, 253, 248,
+];
+
+function deobfuscate(bytes: number[]): string {
+  return Buffer.from(bytes.map((b) => b ^ XOR_KEY)).toString('hex');
+}
+
+export function getBakedInClientId(): string {
+  return Buffer.from(deobfuscate(OBFUSCATED_CLIENT_ID), 'hex').toString('utf-8');
+}
+
 export interface OauthStatus {
   connected: boolean;
   expiresAt: number | null;
@@ -48,7 +67,8 @@ function emit(ev: Record<string, unknown>): void {
 }
 
 export function getClientId(): string {
-  return (getSetting('mdblistClientId') || '').trim();
+  const stored = (getSetting('mdblistClientId') || '').trim();
+  return stored || getBakedInClientId();
 }
 
 export function setClientId(id: string): void {

@@ -67,8 +67,12 @@ describe('mdblist-oauth (device code flow)', () => {
     expect(events[0]).toMatchObject({ stage: 'pending', userCode: 'WDJB-MJHT' });
   });
 
-  it('startDeviceLogin throws without a client id', async () => {
-    await expect(startDeviceLogin()).rejects.toThrow(/client id/i);
+  it('falls back to the baked-in client id when none is stored', async () => {
+    const { getBakedInClientId } = await import('./mdblist-oauth');
+    expect(getBakedInClientId()).toHaveLength(40);
+    fetchQueue.push(startResponse);
+    await startDeviceLogin();
+    expect(fetchCalls[0].body).toContain('client_id=' + encodeURIComponent(getBakedInClientId()));
   });
 
   it('polls until approved and stores tokens', async () => {
