@@ -155,10 +155,12 @@ async function saveTokens(data: Record<string, unknown>): Promise<void> {
 
 // Returns a valid access token, refreshing first when expired/near-expiry.
 // Null when there is nothing to use (caller falls back to the API-key param).
-export async function getValidToken(force = false): Promise<string | null> {
-  const t = getTokens();
-  if (!t) return null;
-  if (!force && t.expiresAt - Date.now() > REFRESH_SKEW_MS) return t.access;
+// MDBList rotates refresh tokens on every refresh — concurrent callers must
+// share ONE refresh (Hub's refreshLock pattern) or the rotation race can
+// consume the new refresh token and wipe credentials.
+let refreshLock: Promise<string | null> | null = null;
+
+async function refreshTokens(t: StoredTokens): Promise<string | null> {
   const clientId = getClientId();
   if (!clientId) return null;
   try {
@@ -177,6 +179,23 @@ export async function getValidToken(force = false): Promise<string | null> {
   } catch {
     // network blip — keep the old token if it is not expired yet
     return t.expiresAt > Date.now() ? t.access : null;
+  }
+}
+
+export async function getValidToken(force = false): Promise<string | null> {
+  const t = getTokens();
+  if (!t) return null;
+  if (!force && t.expiresAt - Date.now() > REFRESH_SKEW_MS) return t.access;
+  if (refreshLock) {
+    await refreshLock.catch(() => undefined);
+    return getTokens()?.access ?? null;
+  }
+  const p = refreshTokens(t);
+  refreshLock = p;
+  try {
+    return await p;
+  } finally {
+    if (refreshLock === p) refreshLock = null;
   }
 }
 
