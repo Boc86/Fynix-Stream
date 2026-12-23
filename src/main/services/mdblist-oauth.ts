@@ -21,9 +21,9 @@ const REFRESH_SKEW_MS = 2 * 24 * 60 * 60 * 1000; // refresh when <2 days remain
 // public OAuth identifiers (they appear in authorize URLs) — never secrets.
 const XOR_KEY = 0xab;
 const OBFUSCATED_CLIENT_ID = [
-  229, 237, 205, 241, 209, 229, 225, 250, 155, 156, 206, 225, 209, 202, 232, 201,
-  234, 204, 193, 209, 157, 253, 158, 243, 211, 195, 146, 202, 154, 252, 226, 195,
-  219, 146, 233, 211, 194, 232, 253, 248,
+  231, 159, 153, 236, 192, 231, 248, 242, 230, 153, 219, 205, 236, 199, 194, 216,
+  225, 220, 154, 192, 146, 197, 199, 217, 239, 211, 242, 146, 192, 155, 224, 155,
+  222, 210, 200, 204, 206, 221, 155, 223,
 ];
 
 function deobfuscate(bytes: number[]): string {
