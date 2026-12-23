@@ -646,3 +646,39 @@ kbd {
   font-size: 14px;
   color: var(--text-dim);
 }
+
+/* Settings view */
+.settings-section {
+  margin: 28px 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.settings-section h2 {
+  font-size: 20px;
+  margin: 0 0 8px;
+}
+.settings-section .muted {
+  font-size: 15px;
+  margin: 4px 0 12px;
+}
+.btn-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+.settings-device {
+  margin-top: 12px;
+  padding: 18px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.settings-usercode {
+  font-size: 42px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  margin: 0 0 8px;
+}
+.settings-url {
+  color: var(--accent, #4f9cff);
+  word-break: break-all;
+}

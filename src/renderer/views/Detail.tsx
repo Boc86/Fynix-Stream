@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from '@/app/router';
 import { useFocusItem } from '@/lib/focus';
-import { resolveSources, profileResumePoints, resumePoints, scrobble, titleDetail } from '@/lib/api';
+import { resolveSources, profileResumePoints, resumePoints, scrobble, titleDetail, tmdbDetail } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { pickBest } from '@/lib/failover';
 import { fmtTime } from '@/lib/time';
@@ -54,9 +54,18 @@ export function Detail() {
     if (!params) return;
     let live = true;
     // MDBList API uses 'show' for TV; app-wide MediaType uses 'tv'
-    void titleDetail(mediaType === 'tv' ? 'show' : mediaType, tmdbId).then((d) => {
-      if (live && d) setDetail(d);
-    });
+    void titleDetail(mediaType === 'tv' ? 'show' : mediaType, tmdbId)
+      .then(async (d) => {
+        if (live && d) {
+          setDetail(d);
+          return;
+        }
+        // MDBList unavailable → TMDB fallback keeps Detail usable
+        if (!live) return;
+        const fb = await tmdbDetail(mediaType, tmdbId);
+        if (live && fb) setDetail(fb);
+      })
+      .catch(() => {});
     void Promise.all([resumePoints(), profileResumePoints()]).then(([mdbPoints, profilePts]) => {
       if (!live) return;
       const match = (s: number | null, e: number | null) => !isTv || (s === season && e === episode);

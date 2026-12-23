@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import { Card, fromMdbTitle } from '@/components/Card';
-import { searchTitles } from '@/lib/api';
+import { searchTitles, tmdbSearch } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import type { MdbTitle } from '@shared/types';
 
@@ -32,7 +32,9 @@ export function Search() {
     setSearching(true);
     const t = setTimeout(() => {
       void (async () => {
-        const r = await searchTitles(query, mediaType);
+        let r = await searchTitles(query, mediaType);
+        // MDBList empty/down → TMDB fallback so Search keeps working
+        if (r.length === 0) r = await tmdbSearch(query, mediaType === 'show' ? 'tv' : 'movie');
         setResults(r);
         setSearching(false);
         setRan(true);

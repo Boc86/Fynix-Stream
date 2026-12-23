@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
-import { hasBackend, homeRows, upNext } from '@/lib/api';
+import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { useRouter } from '@/app/router';
 import { useFocusItem } from '@/lib/focus';
-import type { HomeRow, UpNextItem } from '@shared/types';
+import type { HomeRow } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
   return (
@@ -27,7 +27,7 @@ function SkeletonRow({ title, count, startRow }: { title: string; count: number;
  */
 export function Home() {
   const [rows, setRows] = useState<HomeRow[]>([]);
-  const [next, setNext] = useState<UpNextItem[]>([]);
+  const [next, setNext] = useState<CardTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
   const epoch = useProfileStore((s) => s.epoch);
@@ -42,8 +42,21 @@ export function Home() {
     void (async () => {
       const [r, u] = await Promise.all([homeRows(), upNext()]);
       if (!live) return;
-      setRows(r);
-      setNext(u);
+      // MDBList empty/down → TMDB trending rows so Home is never blank
+      const rows2 = r.some((x) => x.items.length > 0) ? r : await tmdbHome();
+      if (!live) return;
+      // Continue Watching: MDBList upNext first, else local resume points
+      const cwItems: CardTarget[] = u.map(fromUpNext);
+      if (cwItems.length === 0) {
+        const pts = await profileResumePoints();
+        const details = await Promise.all(pts.slice(0, 10).map((p) => tmdbDetail(p.mediaType, p.tmdbId)));
+        if (!live) return;
+        for (const d of details) {
+          if (d) cwItems.push({ mediaType: d.mediaType, tmdbId: d.tmdbId, title: d.title, poster: d.poster });
+        }
+      }
+      setRows(rows2);
+      setNext(cwItems);
       setLoading(false);
     })();
     return () => {
@@ -62,16 +75,20 @@ export function Home() {
     );
   }
 
-  const cw: CardTarget[] = next.map(fromUpNext);
+  const cw = next;
   const hasContent = cw.length > 0 || rows.some((r) => r.items.length > 0);
   const push = useRouter((s) => s.push);
-  const livetvRef = useFocusItem('home-livetv', { row: -1, col: 0 }, () => push('livetv'));
+  const liveRef = useFocusItem('home-live', { row: -1, col: 0 }, () => push('livetv'));
+  const settingsRef = useFocusItem('home-settings', { row: -1, col: 1 }, () => push('settings'));
 
   return (
     <main data-testid="home">
       <nav className="home-nav">
-        <button ref={livetvRef} className="nav-tile" data-testid="home-livetv" onClick={() => push('livetv')}>
+        <button ref={liveRef} className="nav-tile" data-testid="home-livetv" onClick={() => push('livetv')}>
           📺 Live TV
+        </button>
+        <button ref={settingsRef} className="nav-tile" data-testid="home-settings" onClick={() => push('settings')}>
+          ⚙️ Settings
         </button>
       </nav>
       {loading ? (

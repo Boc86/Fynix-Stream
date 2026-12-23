@@ -75,6 +75,18 @@ export function onMdbOauthEvent(cb: (ev: MdbOauthEvent) => void): () => void {
   return a.on('mdblist:oauthEvent', (ev) => cb(ev as MdbOauthEvent));
 }
 
+// TMDB fallback catalog
+export const tmdbStatus = () => call<{ hasKey: boolean }>('tmdb:status', { hasKey: false });
+export const tmdbSearch = (q: string, mediaType: 'movie' | 'tv') =>
+  call<MdbTitle[]>('tmdb:search', [], q, mediaType);
+export const tmdbDetail = (mediaType: 'movie' | 'tv', tmdbId: number) =>
+  call<MdbDetail | null>('tmdb:detail', null, mediaType, tmdbId);
+export const tmdbHome = () => call<HomeRow[]>('tmdb:home', []);
+
+// IPTV refresh + app version (Settings view)
+export const iptvRefresh = () => call<boolean>('iptv:refresh', false);
+export const appVersion = () => call<string>('app:version', '0.0.0');
+
 /** MDBList scrobble. 409 duplicates are swallowed main-side → success. */
 export async function scrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<boolean> {
   const a = bridge();
