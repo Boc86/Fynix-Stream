@@ -13,15 +13,18 @@ type Entry = { el: HTMLElement; pos: Pos };
 
 class Registry {
   items = new Map<string, Entry>();
+  actions = new Map<string, () => void>();
   activations: string[] = [];
   subs = new Set<(id: string) => void>();
   focused: string | null = null;
 
-  register(id: string, el: HTMLElement, pos: Pos) {
+  register(id: string, el: HTMLElement, pos: Pos, onActivate?: () => void) {
     this.items.set(id, { el, pos });
+    if (onActivate) this.actions.set(id, onActivate);
   }
   unregister(id: string) {
     this.items.delete(id);
+    this.actions.delete(id);
   }
 
   focus(id: string | null) {
@@ -48,10 +51,11 @@ class Registry {
   }
 
   activate() {
-    if (this.focused) {
-      this.activations.push(this.focused);
-      this.notify(this.focused);
-    }
+    if (!this.focused) return;
+    this.activations.push(this.focused);
+    const fn = this.actions.get(this.focused);
+    if (fn) fn();
+    else this.notify(this.focused);
   }
   back() {
     this.activations.push('__back__');
@@ -139,18 +143,19 @@ export function FocusProvider({ initial, children }: { initial?: string; childre
   return <FocusCtx.Provider value={value}>{children}</FocusCtx.Provider>;
 }
 
-/** Callback-ref variant: works on any element type and unregisters on unmount. */
-export function useFocusItem(id: string, pos: Pos) {
+/** Callback-ref variant: works on any element type and unregisters on unmount.
+ *  onActivate fires on Enter/MediaPlayPause while this item is focused (remote OK). */
+export function useFocusItem(id: string, pos: Pos, onActivate?: () => void) {
   const { set } = useFocusCtx();
   return useCallback(
     (el: HTMLElement | null) => {
       if (el) {
-        registry.register(id, el, pos);
+        registry.register(id, el, pos, onActivate);
         el.addEventListener('mouseenter', () => set(id));
       } else {
         registry.unregister(id);
       }
     },
-    [id, pos.row, pos.col, set],
+    [id, pos.row, pos.col, set, onActivate],
   );
 }

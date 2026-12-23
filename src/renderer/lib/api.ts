@@ -1,0 +1,69 @@
+// Typed wrapper over window.fynix. Every call degrades gracefully when the
+// bridge is missing (plain-browser mode): empty results, never throws into UI.
+import type {
+  FynixApi,
+  HomeRow,
+  MdbDetail,
+  MdbTitle,
+  ResolveOptions,
+  ResumePoint,
+  ScrobblePayload,
+  StreamSource,
+  UpNextItem,
+  VylaStatus,
+} from '@shared/types';
+
+function bridge(): FynixApi | undefined {
+  return typeof window !== 'undefined' ? window.fynix : undefined;
+}
+
+export function hasBackend(): boolean {
+  return bridge() !== undefined;
+}
+
+async function call<T>(channel: string, fallback: T, ...args: unknown[]): Promise<T> {
+  const a = bridge();
+  if (!a) return fallback;
+  try {
+    return await a.invoke<T>(channel, ...args);
+  } catch (e) {
+    console.error(`[api] ${channel} failed:`, e);
+    return fallback;
+  }
+}
+
+export const searchTitles = (q: string, mediaType: 'movie' | 'show') =>
+  call<MdbTitle[]>('mdblist:search', [], q, mediaType);
+export const homeRows = () => call<HomeRow[]>('mdblist:home', []);
+export const upNext = () => call<UpNextItem[]>('mdblist:upnext', []);
+export const resumePoints = () => call<ResumePoint[]>('mdblist:resume', []);
+export const titleDetail = (mediaType: 'movie' | 'show', tmdbId: number) =>
+  call<MdbDetail | null>('mdblist:detail', null, mediaType, tmdbId);
+export const vylaStatus = () => call<VylaStatus | null>('vyla:status', null);
+export const hasMdbKey = () => call<boolean>('mdblist:hasKey', false);
+export const setMdbKey = (key: string) => call<boolean>('mdblist:setKey', false, key);
+
+/** MDBList scrobble. 409 duplicates are swallowed main-side → success. */
+export async function scrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<boolean> {
+  const a = bridge();
+  if (!a) return false;
+  try {
+    await a.invoke('mdblist:scrobble', action, payload);
+    return true;
+  } catch (e) {
+    console.error(`[api] mdblist:scrobble(${action}) failed:`, e);
+    return false;
+  }
+}
+
+/** Resolve sources with progressive updates: onSource fires as each source arrives;
+ *  the returned promise settles with the full list (rejects on resolution failure). */
+export function resolveSources(
+  opts: ResolveOptions,
+  onSource: (s: StreamSource) => void,
+): Promise<StreamSource[]> {
+  const a = bridge();
+  if (!a) return Promise.resolve([]);
+  const unsub = a.on('vyla:sources', (s) => onSource(s as StreamSource));
+  return a.invoke<StreamSource[]>('vyla:resolve', opts).finally(unsub);
+}

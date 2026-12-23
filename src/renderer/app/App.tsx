@@ -1,14 +1,20 @@
-import { useEffect, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { FocusProvider, getFocusRegistry } from '@/lib/focus';
 import { useRouter } from '@/app/router';
+import { hasBackend, hasMdbKey } from '@/lib/api';
 import { Home } from '@/views/Home';
 import { Search } from '@/views/Search';
+import { Detail } from '@/views/Detail';
+import { Player } from '@/components/Player';
 import { Settings } from '@/views/Settings';
 import { ProfilePicker } from '@/views/ProfilePicker';
+import { Onboarding } from '@/views/Onboarding';
 
 const VIEWS: Record<string, ComponentType> = {
   home: Home,
   search: Search,
+  detail: Detail,
+  player: Player,
   settings: Settings,
   profiles: ProfilePicker,
 };
@@ -17,18 +23,20 @@ export default function App() {
   const stack = useRouter((s) => s.stack);
   const pop = useRouter((s) => s.pop);
   const push = useRouter((s) => s.push);
+  const [keyReady, setKeyReady] = useState<boolean | null>(null);
 
   useEffect(() => {
     // focus registry → router: '__back__' (Escape/Backspace) pops the view stack
     const unsub = getFocusRegistry().subscribe((id) => {
       if (id === '__back__') pop();
     });
-    // '/' pushes search (Phase 1 wires this through the Keymap 'search' action)
+    // '/' pushes search (never on top of the player)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/') {
-        e.preventDefault();
-        push('search');
-      }
+      if (e.key !== '/') return;
+      const st = useRouter.getState().stack;
+      if (st[st.length - 1]?.view === 'player') return;
+      e.preventDefault();
+      push('search');
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -37,7 +45,27 @@ export default function App() {
     };
   }, [pop, push]);
 
+  // onboarding gate: backend present but no MDBList key yet → key screen first
+  useEffect(() => {
+    if (!hasBackend()) {
+      setKeyReady(true); // browser mode: no gate, views degrade on their own
+      return;
+    }
+    void hasMdbKey().then(setKeyReady);
+  }, []);
+
   const top = stack[stack.length - 1];
+  if (keyReady === null) {
+    // key check in flight — render nothing yet (avoids premature mdblist calls)
+    return null;
+  }
+  if (keyReady === false && top.view !== 'profiles') {
+    return (
+      <FocusProvider initial="onb-input">
+        <Onboarding onDone={() => setKeyReady(true)} />
+      </FocusProvider>
+    );
+  }
   const View = VIEWS[top.view] ?? Home;
   return (
     <FocusProvider initial="r0c0">
