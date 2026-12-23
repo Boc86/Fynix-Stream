@@ -42,6 +42,8 @@ describe('mdblist mappers', () => {
     expect(mapUpnextItem(item)).toEqual({
       tmdbId: 1396, title: 'Breaking Bad', poster: 'p.jpg', season: 5, episode: 14,
       episodeTitle: 'Felina', lastWatchedAt: '2026-12-20T10:00:00Z',
+      progress: 61 / 62, displayCode: null, still: null, runtime: null,
+      airDate: '2013-09-29', year: 2008, isNewlyAired: false,
     });
     expect(mapUpnextItem({ show: {} })).toBeNull();
   });

@@ -311,6 +311,9 @@ export function mapUpnextItem(raw: unknown): UpNextItem | null {
   const tmdb = Number(ids.tmdb ?? 0);
   if (!show || !tmdb) return null;
   const ne = (item.next_episode ?? {}) as Record<string, unknown>;
+  const prog = item.progress as { watched_episode_count?: number; total_episode_count?: number } | undefined;
+  const watched = Number(prog?.watched_episode_count ?? 0);
+  const total = Number(prog?.total_episode_count ?? 0);
   return {
     tmdbId: tmdb,
     title: String(show.title ?? show.name ?? ''),
@@ -319,6 +322,13 @@ export function mapUpnextItem(raw: unknown): UpNextItem | null {
     episode: ne.episode != null ? Number(ne.episode) : null,
     episodeTitle: ne.title ? String(ne.title) : null,
     lastWatchedAt: item.last_watched_at ? String(item.last_watched_at) : null,
+    progress: total > 0 ? Math.min(1, Math.max(0, watched / total)) : null,
+    displayCode: ne.display_code ? String(ne.display_code) : null,
+    still: posterOf(ne.still),
+    runtime: ne.runtime != null ? Number(ne.runtime) : null,
+    airDate: ne.air_date ? String(ne.air_date) : null,
+    year: show.year != null ? Number(show.year) : null,
+    isNewlyAired: Boolean(item.is_newly_aired),
   };
 }
 

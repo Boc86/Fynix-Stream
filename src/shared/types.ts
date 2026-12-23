@@ -57,6 +57,18 @@ export interface UpNextItem {
   episode: number | null;
   episodeTitle: string | null;
   lastWatchedAt: string | null;
+  /** 0..1 — episodes watched / total, for the Continue Watching progress bar. */
+  progress: number | null;
+  /** "S01E03" style code for the next episode. */
+  displayCode: string | null;
+  /** Next-episode still image (absolute URL) — richer than the show poster. */
+  still: string | null;
+  /** Next-episode runtime in minutes. */
+  runtime: number | null;
+  /** Next-episode air date (ISO). */
+  airDate: string | null;
+  year: number | null;
+  isNewlyAired: boolean;
 }
 
 export interface HomeRow {
