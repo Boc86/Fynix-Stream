@@ -11,6 +11,7 @@ import { Settings } from '@/views/Settings';
 import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
 import { LiveTV } from '@/views/LiveTV';
+import { NavBar } from '@/components/NavBar';
 
 const VIEWS: Record<string, ComponentType> = {
   home: Home,
@@ -39,14 +40,14 @@ export default function App() {
       const st = useRouter.getState().stack;
       if (st[st.length - 1]?.view === 'player') return;
       e.preventDefault();
-      push('search');
+      useRouter.getState().navigate('search');
     };
     window.addEventListener('keydown', onKey);
     return () => {
       unsub();
       window.removeEventListener('keydown', onKey);
     };
-  }, [pop, push]);
+  }, [pop]);
 
   // startup: resolve the active profile (picker when several exist), then the
   // onboarding gate — backend present but no MDBList key for this profile yet
@@ -78,8 +79,13 @@ export default function App() {
     );
   }
   const View = VIEWS[top.view] ?? Home;
+  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'settings', 'detail']);
+  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'settings']);
+  let active = 'home';
+  for (const e of stack) if (TAB_VIEWS.has(e.view)) active = e.view;
   return (
     <FocusProvider initial="r0c0">
+      {NAV_VIEWS.has(top.view) ? <NavBar active={active} /> : null}
       <View />
     </FocusProvider>
   );

@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Icon } from '@/components/ui/Icon';
 import { Row } from '@/components/Row';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
 import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
-import { useRouter } from '@/app/router';
-import { useFocusItem } from '@/lib/focus';
 import type { HomeRow } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
@@ -78,20 +75,9 @@ export function Home() {
 
   const cw = next;
   const hasContent = cw.length > 0 || rows.some((r) => r.items.length > 0);
-  const push = useRouter((s) => s.push);
-  const liveRef = useFocusItem('home-live', { row: -1, col: 0 }, () => push('livetv'));
-  const settingsRef = useFocusItem('home-settings', { row: -1, col: 1 }, () => push('settings'));
 
   return (
     <main data-testid="home">
-      <nav className="home-nav">
-        <button ref={liveRef} className="nav-tile" data-testid="home-livetv" onClick={() => push('livetv')}>
-          <Icon name="tv" /> Live TV
-        </button>
-        <button ref={settingsRef} className="nav-tile" data-testid="home-settings" onClick={() => push('settings')}>
-          <Icon name="settings" /> Settings
-        </button>
-      </nav>
       {loading ? (
         <>
           <SkeletonRow title="Continue Watching" count={6} startRow={0} />
