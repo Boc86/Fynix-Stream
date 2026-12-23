@@ -3,6 +3,8 @@ import { Row } from '@/components/Row';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
 import { hasBackend, homeRows, upNext } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
+import { useRouter } from '@/app/router';
+import { useFocusItem } from '@/lib/focus';
 import type { HomeRow, UpNextItem } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
@@ -62,9 +64,16 @@ export function Home() {
 
   const cw: CardTarget[] = next.map(fromUpNext);
   const hasContent = cw.length > 0 || rows.some((r) => r.items.length > 0);
+  const push = useRouter((s) => s.push);
+  const livetvRef = useFocusItem('home-livetv', { row: -1, col: 0 }, () => push('livetv'));
 
   return (
     <main data-testid="home">
+      <nav className="home-nav">
+        <button ref={livetvRef} className="nav-tile" data-testid="home-livetv" onClick={() => push('livetv')}>
+          📺 Live TV
+        </button>
+      </nav>
       {loading ? (
         <>
           <SkeletonRow title="Continue Watching" count={6} startRow={0} />

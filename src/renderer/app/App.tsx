@@ -10,6 +10,7 @@ import { Player } from '@/components/Player';
 import { Settings } from '@/views/Settings';
 import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
+import { LiveTV } from '@/views/LiveTV';
 
 const VIEWS: Record<string, ComponentType> = {
   home: Home,
@@ -18,6 +19,7 @@ const VIEWS: Record<string, ComponentType> = {
   player: Player,
   settings: Settings,
   profiles: ProfilePicker,
+  livetv: LiveTV,
 };
 
 export default function App() {

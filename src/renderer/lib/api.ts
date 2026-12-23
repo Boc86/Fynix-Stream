@@ -102,3 +102,39 @@ export async function setResumePoint(p: ProfileResumeInput): Promise<boolean> {
     return false;
   }
 }
+
+// ── IPTV live TV (plan 2.2/2.3) ──
+
+export interface IptvChannelRow {
+  id: number;
+  name: string;
+  url: string;
+  group: string;
+  logo: string | null;
+  headers: Record<string, string> | null;
+  playlist: string;
+  lastSeen: number;
+  dead: number;
+}
+
+export interface IptvGroup {
+  group: string;
+  count: number;
+}
+
+export const iptvStatus = () =>
+  call<{ channels: number; lastRefresh: number | null }>('iptv:status', { channels: 0, lastRefresh: null });
+export const iptvGroups = () => call<IptvGroup[]>('iptv:groups', []);
+export const iptvChannels = (opts?: {
+  group?: string;
+  query?: string;
+  favoritesOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}) => call<IptvChannelRow[]>('iptv:channels', [], opts);
+export const iptvFavorites = () => call<number[]>('iptv:favorites', []);
+export const iptvToggleFavorite = (id: number, fav: boolean) => call<number[]>('iptv:favorite', [], id, fav);
+/** get (id undefined) or set the per-profile last-watched channel */
+export const iptvLastChannel = (id?: number) => call<number | null>('iptv:lastChannel', null, id);
+export const iptvNeighbor = (id: number, dir: 1 | -1) => call<IptvChannelRow | null>('iptv:neighbor', null, id, dir);
+export const iptvChannel = (id: number) => call<IptvChannelRow | null>('iptv:channel', null, id);
