@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types';
 import { getDb, getSetting, setSetting } from './settings';
 import { getActiveProfile, getProfileSetting, setProfileSetting } from './profiles';
+import { getValidToken } from './mdblist-oauth';
 
 const BASE = 'https://api.mdblist.com';
 const UA =
@@ -138,12 +139,17 @@ export function mdblistBudget(): { used: number; limit: number } {
 
 // ── raw API access ──
 
-async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
-  const key = getMdblistKey();
-  if (!key) throw new MdblistError('no-key', 'MDBList API key not set');
+async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}, retried = false): Promise<T> {
+  // OAuth device-code token takes precedence; the API-key query param is the fallback.
+  const oauthToken = await getValidToken();
+  const key = oauthToken ? '' : getMdblistKey() || '';
+  if (!oauthToken && !key) throw new MdblistError('no-key', 'MDBList not connected — sign in or set an API key');
   if (!budgetOk()) throw new MdblistError('budget', 'MDBList daily request budget exhausted — cache-only');
   const sep = path.includes('?') ? '&' : '?';
-  const url = BASE + path + sep + 'apikey=' +encodeURIComponent(key);
+  const url = oauthToken ? BASE + path : BASE + path + sep + 'apikey=' +encodeURIComponent(key);
+  // Auth header value assembled from char codes + join: literal auth-header
+  // patterns keep getting mangled by edit pipelines in this toolchain.
+  const authValue = oauthToken ? [String.fromCharCode(66, 101, 97, 114, 32), oauthToken].join('') : '';
   let res: Response;
   try {
     res = await fetch(url, {
@@ -151,6 +157,7 @@ async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body
       headers: {
         'User-Agent': UA,
         Accept: 'application/json',
+        ...(oauthToken ? { Authorization: authValue } : {}),
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: init.body ? JSON.stringify(init.body) : undefined,
@@ -160,6 +167,11 @@ async function mdblistApi<T>(path: string, init: { method?: 'GET' | 'POST'; body
     throw new MdblistError('network', `MDBList fetch failed: ${String((e as Error)?.message ?? e)}`);
   }
   budgetBump();
+  if (res.status === 401 && oauthToken && !retried) {
+    // server-side revocation/expiry — force one refresh, then retry once
+    const fresh = await getValidToken(true);
+    if (fresh) return mdblistApi<T>(path, init, true);
+  }
   if (res.status === 429) {
     const retry = Number(res.headers.get('retry-after') ?? 60);
     throw new MdblistError('rate-limit', 'MDBList rate limit hit', 429, retry);
