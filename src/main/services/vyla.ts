@@ -18,6 +18,7 @@ import { app } from 'electron';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -76,7 +77,6 @@ function nodeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 
 /** Provision an API key into the runtime DB — must happen BEFORE the server boots. */
 function provisionApiKey(dst: string): void {
-  if (getSetting('vylaApiKey')) return;
   fs.mkdirSync(path.join(dst, 'data'), { recursive: true });
   const dbJs = pathToFileURL(path.join(dst, 'db.js')).href;
   execFileSync(
@@ -87,6 +87,10 @@ function provisionApiKey(dst: string): void {
     ],
     { cwd: dst, env: nodeEnv(), encoding: 'utf-8', timeout: 30_000 },
   );
+  // Self-heal: the runtime dir is re-staged on SDK updates and data/ is excluded,
+  // so a stored key may no longer exist in the fresh runtime key DB → 401s.
+  const stored = getSetting('vylaApiKey');
+  if (stored && runtimeHasKey(dst, stored)) return;
   const out = execFileSync(process.execPath, [path.join(dst, 'add-key.mjs'), 'standard', '100'], {
     cwd: dst,
     env: nodeEnv(),
@@ -96,6 +100,19 @@ function provisionApiKey(dst: string): void {
   const m = out.match(/sk_[a-f0-9]+/);
   if (!m) throw new Error(`vyla: key provisioning failed: ${out.slice(0, 200)}`);
   setSetting('vylaApiKey', m[0]);
+}
+
+function runtimeHasKey(dst: string, key: string): boolean {
+  const dbPath = path.join(dst, 'data', 'api_keys.db');
+  if (!fs.existsSync(dbPath)) return false;
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const row = db.prepare('SELECT 1 AS ok FROM api_keys WHERE key = ? AND active = 1').get(key);
+    db.close();
+    return !!row;
+  } catch {
+    return false;
+  }
 }
 
 function writeEnvFile(dst: string): void {
