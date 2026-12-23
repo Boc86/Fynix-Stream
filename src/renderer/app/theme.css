@@ -737,7 +737,7 @@ kbd {
 .livetv {
   display: flex;
   gap: 0;
-  height: 100vh;
+  height: calc(100vh - 4rem);
   overflow: hidden;
 }
 .livetv-groups {

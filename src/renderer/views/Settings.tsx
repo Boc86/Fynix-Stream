@@ -31,7 +31,6 @@ function fmtExpiry(ts: number | null): string {
  */
 export function Settings() {
   const push = useRouter((s) => s.push);
-  const pop = useRouter((s) => s.pop);
   const activeProfile = useProfileStore((s) => s.profile);
 
   const [mdb, setMdb] = useState<MdbOauthStatus | null>(null);
@@ -119,7 +118,6 @@ export function Settings() {
     setBusy(false);
   };
 
-  const backRef = useFocusItem('set-back', { row: -1, col: 0 }, () => pop());
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
   const iptvRef = useFocusItem('set-iptv-refresh', { row: 1, col: 0 }, () => void doRefreshIptv());
@@ -219,12 +217,6 @@ export function Settings() {
           <h2>About</h2>
           <p className="muted" data-testid="set-version">Fynix Stream {version}</p>
         </section>
-
-        <div className="btn-row">
-          <button ref={backRef} className="btn" data-testid="set-back" onClick={() => pop()}>
-            Back
-          </button>
-        </div>
       </div>
     </main>
   );
