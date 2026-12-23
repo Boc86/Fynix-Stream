@@ -32,9 +32,14 @@ export function Search() {
     setSearching(true);
     const t = setTimeout(() => {
       void (async () => {
-        let r = await searchTitles(query, mediaType);
-        // MDBList empty/down → TMDB fallback so Search keeps working
-        if (r.length === 0) r = await tmdbSearch(query, mediaType === 'show' ? 'tv' : 'movie');
+        let r: MdbTitle[];
+        try {
+          r = await searchTitles(query, mediaType);
+          // MDBList empty/down → TMDB fallback so Search keeps working
+          if (r.length === 0) r = await tmdbSearch(query, mediaType === 'show' ? 'tv' : 'movie');
+        } catch {
+          r = [];
+        }
         setResults(r);
         setSearching(false);
         setRan(true);

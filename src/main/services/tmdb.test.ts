@@ -89,4 +89,37 @@ describe('tmdb fallback service', () => {
     await tmdbHomeRows(); // cache hit
     expect(calls.length).toBe(4);
   });
+
+  it('retries on 429 and surfaces TMDB success:false as an error', async () => {
+    setSetting('tmdbApiKey', 'k');
+    let n = 0;
+    globalThis.fetch = (async () => {
+      n++;
+      if (n === 1) {
+        return { ok: true, status: 429, headers: { get: () => null }, json: async () => ({}) } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({ success: false, status_code: 7, status_message: 'Invalid API key: You must be granted a valid key.' }),
+      } as unknown as Response;
+    }) as typeof fetch;
+    await expect(tmdbSearch('dark', 'movie')).rejects.toThrow('TMDB 7: Invalid API key');
+    expect(n).toBe(2); // one retry after the 429
+  }, 10000);
+
+  it('deduplicates concurrent identical requests into one fetch', async () => {
+    setSetting('tmdbApiKey', 'k');
+    let n = 0;
+    const body = { results: [{ id: 1, title: 'X', release_date: '2026-01-01' }] };
+    globalThis.fetch = (async () => {
+      n++;
+      await new Promise((r) => setTimeout(r, 20));
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body } as unknown as Response;
+    }) as typeof fetch;
+    const [a, b] = await Promise.all([tmdbSearch('xx', 'movie'), tmdbSearch('xx', 'movie')]);
+    expect(n).toBe(1);
+    expect(a).toEqual(b);
+  });
 });

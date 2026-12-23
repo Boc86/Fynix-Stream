@@ -9,17 +9,31 @@ import type { HomeRow, MdbDetail, MdbTitle } from '../../shared/types';
 const BASE = 'https://api.themoviedb.org/3';
 const IMG_POSTER = 'https://image.tmdb.org/t/p/w500';
 const IMG_BACKDROP = 'https://image.tmdb.org/t/p/w1280';
-const TTL_MS = 15 * 60 * 1000;
-
 const cache = new Map<string, { at: number; data: unknown }>();
+const inflight = new Map<string, Promise<unknown>>();
 
-function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
+const TTL_SEARCH_DETAIL = 15 * 60 * 1000;
+const TTL_HOME = 60 * 60 * 1000; // trending lists change slowly
+
+function cached<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.data as T);
-  return fn().then((data) => {
-    cache.set(key, { at: Date.now(), data });
-    return data;
-  });
+  if (hit && Date.now() - hit.at < ttl) return Promise.resolve(hit.data as T);
+  // in-flight dedupe: concurrent identical requests share ONE network call
+  const pending = inflight.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+  const p = fn().then(
+    (data) => {
+      cache.set(key, { at: Date.now(), data });
+      inflight.delete(key);
+      return data;
+    },
+    (err) => {
+      inflight.delete(key);
+      throw err;
+    },
+  );
+  inflight.set(key, p);
+  return p;
 }
 
 export function hasTmdbKey(): boolean {
@@ -30,7 +44,7 @@ function key(): string {
   return (getSetting('tmdbApiKey') || '').trim();
 }
 
-async function tmdbFetch<T>(path: string): Promise<T> {
+async function tmdbFetch<T>(path: string, attempt = 0): Promise<T> {
   const k = key();
   if (!k) throw new Error('TMDB key not set');
   const url = k.startsWith('eyJ')
@@ -41,8 +55,21 @@ async function tmdbFetch<T>(path: string): Promise<T> {
     headers.Authorization = Buffer.from('QmVhcmVy ', 'base64').toString() + k;
   }
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  // rate-limit protection: honor Retry-After, exponential backoff, max 2 retries
+  if (res.status === 429 && attempt < 2) {
+    const retryAfter = Number(res.headers.get('retry-after')) || 0;
+    const delay = Math.min(Math.max(retryAfter * 1000, 1000 * 2 ** attempt), 8000);
+    await new Promise((r) => setTimeout(r, delay));
+    return tmdbFetch<T>(path, attempt + 1);
+  }
   if (!res.ok) throw new Error(`TMDB ${res.status}`);
-  return (await res.json()) as T;
+  const body = (await res.json()) as { success?: boolean; status_code?: number; status_message?: string } & T;
+  // TMDB signals key/quota problems with HTTP 200 + success:false — surface them
+  // instead of silently returning empty results.
+  if (body && body.success === false) {
+    throw new Error(`TMDB ${body.status_code ?? '?'}: ${body.status_message ?? 'request failed'}`);
+  }
+  return body as T;
 }
 
 function parseYear(dateStr: string | undefined): number | null {
@@ -89,7 +116,7 @@ interface TmdbDetailRaw {
 
 export async function tmdbSearch(q: string, mediaType: 'movie' | 'tv'): Promise<MdbTitle[]> {
   if (!hasTmdbKey() || q.trim().length < 2) return [];
-  return cached(`search:${mediaType}:${q.trim().toLowerCase()}`, async () => {
+  return cached(`search:${mediaType}:${q.trim().toLowerCase()}`, TTL_SEARCH_DETAIL, async () => {
     const data = await tmdbFetch<{ results?: TmdbListItem[] }>(
       `/search/${mediaType}?query=${encodeURIComponent(q.trim())}&page=1`,
     );
@@ -99,7 +126,7 @@ export async function tmdbSearch(q: string, mediaType: 'movie' | 'tv'): Promise<
 
 export async function tmdbDetail(mediaType: 'movie' | 'tv', tmdbId: number): Promise<MdbDetail | null> {
   if (!hasTmdbKey() || !tmdbId) return null;
-  return cached(`detail:${mediaType}:${tmdbId}`, async () => {
+  return cached(`detail:${mediaType}:${tmdbId}`, TTL_SEARCH_DETAIL, async () => {
     try {
       const d = await tmdbFetch<TmdbDetailRaw>(`/${mediaType}/${tmdbId}`);
       let imdbId: string | null = null;
@@ -138,7 +165,7 @@ export async function tmdbHomeRows(): Promise<HomeRow[]> {
   ];
   const settled = await Promise.allSettled(
     specs.map((s) =>
-      cached(`home:${s.id}`, async () => {
+      cached(`home:${s.id}`, TTL_HOME, async () => {
         const data = await tmdbFetch<{ results?: TmdbListItem[] }>(s.path);
         return {
           id: s.id,
