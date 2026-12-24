@@ -21,10 +21,36 @@ class Registry {
   register(id: string, el: HTMLElement, pos: Pos, onActivate?: () => void) {
     this.items.set(id, { el, pos });
     if (onActivate) this.actions.set(id, onActivate);
+    // TV apps never start with nothing focused: the first content item of a
+    // freshly mounted view takes focus. (Before this, the first arrow press
+    // landed on whichever item happened to register first — often a nav tab —
+    // which read as "selection jumping around".) Negative rows are overlay
+    // rows (season chips etc.) and never auto-focus.
+    if (this.focused === null && pos.row >= 0) this.focus(id);
   }
   unregister(id: string) {
     this.items.delete(id);
     this.actions.delete(id);
+    // If the focused item dies with its view, hand focus to the next view's
+    // first content item as soon as it registers (focused stays null meanwhile).
+    if (this.focused === id) this.focused = null;
+  }
+
+  /** Focus the top-left CONTENT item (row >= 0). Nav (row -1) is never the
+   *  default target — it is one Up away, exactly as it appears on screen. */
+  private focusFirstContent() {
+    let best: { id: string; row: number; col: number } | null = null;
+    for (const [id, e] of this.items) {
+      if (e.pos.row < 0) continue;
+      if (
+        !best ||
+        e.pos.row < best.row ||
+        (e.pos.row === best.row && e.pos.col < best.col)
+      ) {
+        best = { id, row: e.pos.row, col: e.pos.col };
+      }
+    }
+    if (best) this.focus(best.id);
   }
 
   focus(id: string | null) {
@@ -66,7 +92,7 @@ class Registry {
     const curId = this.focused;
     const cur = curId ? this.items.get(curId) : null;
     if (!cur) {
-      this.focus(this.items.keys().next().value ?? null);
+      this.focusFirstContent();
       return;
     }
     // Geometry-based movement: follow what is actually ON SCREEN (rects), not
@@ -82,7 +108,16 @@ class Registry {
     const ax = a.left + a.width / 2;
     const ay = a.top + a.height / 2;
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1920;
+    // Nav LAYER = the floating pill's tabs/profile (inside .navbar AND logical
+    // row < 0). The profile menu also lives inside .navbar but uses rows >= 0
+    // — those are content (reachable with Down-from-profile). The nav layer
+    // only receives focus as a FALLBACK when no content item exists in the
+    // move direction, and Down-from-nav snaps to the topmost content row.
+    const inNavLayer = (el: HTMLElement, row: number) =>
+      el.closest('.navbar') !== null && row < 0;
+    const curIsNav = inNavLayer(cur.el, cur.pos.row);
     let best: { id: string; d: number } | null = null;
+    let bestNav: { id: string; d: number } | null = null;
     for (const [id, e] of this.items) {
       if (id === curId) continue;
       const r = e.el.getBoundingClientRect();
@@ -96,8 +131,20 @@ class Registry {
         // horizontally (they are not "displayed" — moving to them would jump)
         if (dy * dr <= 8) continue;
         if (r.right < -80 || r.left > vw + 80) continue;
+        const isNav = inNavLayer(e.el, e.pos.row);
+        if (curIsNav && dr > 0 && !isNav) {
+          // Down from nav → topmost content row: weight vertical distance far
+          // more than horizontal (the hero button sits left of a centred pill).
+          const d = Math.abs(dy) + Math.abs(dx) * 0.25;
+          if (!best || d < best.d) best = { id, d };
+          continue;
+        }
         const d = Math.abs(dy) + Math.abs(dx) * 1.5; // prefer column alignment
-        if (!best || d < best.d) best = { id, d };
+        if (isNav) {
+          if (!bestNav || d < bestNav.d) bestNav = { id, d };
+        } else if (!best || d < best.d) {
+          best = { id, d };
+        }
       } else {
         // HORIZONTAL: strict same-band gate (a rail never jumps to another row)
         if (dx * dc <= 8) continue;
@@ -107,7 +154,8 @@ class Registry {
         if (!best || d < best.d) best = { id, d };
       }
     }
-    if (best) this.focus(best.id);
+    const target = best ?? bestNav;
+    if (target) this.focus(target.id);
   }
 
   /** Legacy logical-grid movement (jsdom/tests + zero-rect fallback). */
