@@ -16,14 +16,13 @@
     "package": "npm run prepare:vyla && electron-forge package",
     "make": "npm run prepare:vyla && electron-forge make",
     "release": "electron-forge release",
-    "postinstall": "patch-package",
     "lint": "oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt --write",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "prepare:vyla": "node scripts/prepare-vyla.mjs",
-    "postinstall": "node scripts/prepare-vyla.mjs"
+    "postinstall": "patch-package && node scripts/prepare-vyla.mjs"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.1.2",
