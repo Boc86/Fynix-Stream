@@ -8,19 +8,22 @@ import {
   resumePoints,
   scrobble,
   titleDetail,
+  tmdbCredits,
   tmdbDetail,
   tmdbSeason,
   tmdbSeasons,
+  tmdbTrailers,
   watchedEpisodes,
   mdblistWatchedEpisodes,
   fanartLogo,
+  youtubeOpen,
   type EpisodeInfo,
   type SeasonInfo,
 } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { pickBest } from '@/lib/failover';
 import { fmtTime } from '@/lib/time';
-import type { MdbDetail, ResumePoint, StreamSource } from '@shared/types';
+import type { CastMember, MdbDetail, ResumePoint, StreamSource, TrailerInfo } from '@shared/types';
 
 export interface DetailParams {
   mediaType: 'movie' | 'tv';
@@ -52,6 +55,8 @@ export function Detail() {
   const [epLoading, setEpLoading] = useState(false);
   const [watched, setWatched] = useState<Set<string>>(new Set());
   const [logo, setLogo] = useState<string | null>(null);
+  const [cast, setCast] = useState<CastMember[]>([]);
+  const [trailers, setTrailers] = useState<TrailerInfo[]>([]);
   const epoch = useProfileStore((s) => s.epoch);
 
   const scrobbledStart = useRef(false);
@@ -112,6 +117,24 @@ export function Detail() {
     void fanartLogo(mediaType, tmdbId).then((u) => {
       if (live) setLogo(u);
     });
+    return () => {
+      live = false;
+    };
+  }, [mediaType, tmdbId]);
+
+  // cast + trailers (TMDB; both cached main-side, silently ignored on failure)
+  useEffect(() => {
+    if (!tmdbId) return;
+    let live = true;
+    setCast([]);
+    setTrailers([]);
+    void Promise.all([tmdbCredits(mediaType, tmdbId), tmdbTrailers(mediaType, tmdbId)]).then(
+      ([c, t]) => {
+        if (!live) return;
+        setCast(c);
+        setTrailers(t);
+      },
+    );
     return () => {
       live = false;
     };
@@ -238,9 +261,16 @@ export function Detail() {
     () => startPlayback(resume?.positionSec ?? undefined),
     [startPlayback, resume],
   );
+  // Trailers play in the dedicated YouTube window (TV UA + TizenTube — the
+  // same path as the YouTube tab, Hub parity).
+  const playTrailer = useCallback(() => {
+    const t = trailers[0];
+    if (t) void youtubeOpen(`https://www.youtube.com/watch?v=${t.key}`);
+  }, [trailers]);
 
   const inputRef = useFocusItem('detail-play', { row: 0, col: 1 }, playBest);
   const resumeRef = useFocusItem('detail-resume', { row: 0, col: 0 }, resumePlay);
+  const trailerRef = useFocusItem('detail-trailer', { row: 0, col: 2 }, playTrailer);
 
   if (!params) return null;
 
@@ -294,6 +324,16 @@ export function Detail() {
             >
               Play{isTv ? ` · S${season}E${episode}` : ''}
             </button>
+            {trailers.length ? (
+              <button
+                ref={trailerRef}
+                className="btn"
+                data-testid="detail-trailer"
+                onClick={playTrailer}
+              >
+                <Icon name="play" /> Trailer
+              </button>
+            ) : null}
           </div>
           {isTv ? (
             <div className="ep-panel">
@@ -334,7 +374,34 @@ export function Detail() {
           ) : null}
         </div>
       </div>
+      {cast.length ? (
+        <section className="detail-cast pad">
+          <h2 className="row-title">Cast</h2>
+          <div className="cast-row" data-testid="cast-row">
+            {cast.map((m, i) => (
+              <CastCard key={`${m.name}-${i}`} m={m} />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </main>
+  );
+}
+
+/** Cast portrait card (informational — not a focus stop). */
+function CastCard({ m }: { m: CastMember }) {
+  return (
+    <div className="cast-card">
+      {m.photo ? (
+        <img src={m.photo} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />
+      ) : (
+        <span className="cast-ph">
+          <Icon name="user" />
+        </span>
+      )}
+      <span className="cast-name">{m.name}</span>
+      {m.character ? <span className="cast-char">{m.character}</span> : null}
+    </div>
   );
 }
 

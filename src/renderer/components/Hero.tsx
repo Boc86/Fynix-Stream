@@ -131,7 +131,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
   const genres = detail?.genres?.slice(0, 3).join('  ·  ');
 
   return (
-    <section className="hero" data-testid="hero">
+    <section className="hero carousel" data-testid="hero">
       <div
         className="ambient"
         aria-hidden="true"

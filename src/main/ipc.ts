@@ -2,7 +2,7 @@
 
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import { getSetting, listWatchedEpisodes, setSetting, setWatchedEpisode } from './services/settings';
-import { getVylaStatus, resolveSources } from './services/vyla';
+import { getVylaStatus, resolveSources, vylaSubtitles } from './services/vyla';
 import {
   hasMdblistKey,
   mdblistBudget,
@@ -24,7 +24,22 @@ import {
   setOauthNotifier,
   startDeviceLogin,
 } from './services/mdblist-oauth';
-import { hasTmdbKey, tmdbCategories, tmdbDetail, tmdbDiscover, tmdbGenres, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, tmdbSpotlight, tmdbTop10, validateTmdbKey } from './services/tmdb';
+import {
+  hasTmdbKey,
+  tmdbCategories,
+  tmdbCredits,
+  tmdbDetail,
+  tmdbDiscover,
+  tmdbGenres,
+  tmdbHomeRows,
+  tmdbSearch,
+  tmdbSeason,
+  tmdbSeasons,
+  tmdbSpotlight,
+  tmdbTop10,
+  tmdbTrailers,
+  validateTmdbKey,
+} from './services/tmdb';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
@@ -229,6 +244,28 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('tmdb:categories', async () => {
     try {
       return await tmdbCategories();
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:credits', async (_e, mediaType: string, tmdbId: number) => {
+    try {
+      return await tmdbCredits(mediaType === 'tv' ? 'tv' : 'movie', Number(tmdbId) || 0);
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:trailers', async (_e, mediaType: string, tmdbId: number) => {
+    try {
+      return await tmdbTrailers(mediaType === 'tv' ? 'tv' : 'movie', Number(tmdbId) || 0);
+    } catch {
+      return [];
+    }
+  });
+  // Vyla subtitle tracks for the player OSD (Subtitles section)
+  ipcMain.handle('vyla:subtitles', async (_e, opts: ResolveOptions) => {
+    try {
+      return await vylaSubtitles(opts);
     } catch {
       return [];
     }

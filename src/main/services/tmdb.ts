@@ -4,7 +4,15 @@
 // classic v3 key -> ?api_key=*** Auth prefix is assembled from char codes
 // (literal auth-header patterns keep getting mangled by edit pipelines).
 import { getSetting } from './settings';
-import type { DiscoverOpts, HomeRow, MdbDetail, MdbTitle, TmdbGenre } from '../../shared/types';
+import type {
+  CastMember,
+  DiscoverOpts,
+  HomeRow,
+  MdbDetail,
+  MdbTitle,
+  TmdbGenre,
+  TrailerInfo,
+} from '../../shared/types';
 
 const BASE = 'https://api.themoviedb.org/3';
 const IMG_POSTER = 'https://image.tmdb.org/t/p/w500';
@@ -391,4 +399,56 @@ export async function tmdbCategories(): Promise<HomeRow[]> {
     ),
   );
   return settled.flatMap((r) => (r.status === 'fulfilled' && r.value.items.length ? [r.value] : []));
+}
+
+const IMG_PROFILE = 'https://image.tmdb.org/t/p/w185';
+
+/** Detail page: top-billed cast (photos only; 7-days cached). */
+export async function tmdbCredits(
+  mediaType: 'movie' | 'tv',
+  tmdbId: number,
+): Promise<CastMember[]> {
+  if (!hasTmdbKey() || !tmdbId) return [];
+  return cached(`credits:${mediaType}:${tmdbId}`, TTL_GENRES, async () => {
+    const data = await tmdbFetch<{
+      cast?: Array<{ name?: string; character?: string; profile_path?: string | null }>;
+    }>(`/${mediaType}/${tmdbId}/credits`);
+    return (data.cast ?? [])
+      .filter((c) => c.profile_path && c.name)
+      .slice(0, 14)
+      .map((c) => ({
+        name: c.name as string,
+        character: c.character ?? null,
+        photo: IMG_PROFILE + c.profile_path,
+      }));
+  });
+}
+
+/** Detail page: YouTube trailers/teasers (trailers first; 7-days cached). */
+export async function tmdbTrailers(
+  mediaType: 'movie' | 'tv',
+  tmdbId: number,
+): Promise<TrailerInfo[]> {
+  if (!hasTmdbKey() || !tmdbId) return [];
+  return cached(`videos:${mediaType}:${tmdbId}`, TTL_GENRES, async () => {
+    const data = await tmdbFetch<{
+      results?: Array<{
+        key?: string;
+        name?: string;
+        type?: string;
+        site?: string;
+        published_at?: string;
+      }>;
+    }>(`/${mediaType}/${tmdbId}/videos`);
+    return (data.results ?? [])
+      .filter((v) => v.site === 'YouTube' && v.key && (v.type === 'Trailer' || v.type === 'Teaser'))
+      .sort((a, b) => (a.type === 'Trailer' ? 0 : 1) - (b.type === 'Trailer' ? 0 : 1))
+      .slice(0, 6)
+      .map((v) => ({
+        key: v.key as string,
+        name: v.name ?? 'Trailer',
+        type: v.type ?? 'Trailer',
+        publishedAt: v.published_at ?? null,
+      }));
+  });
 }

@@ -67,6 +67,29 @@ export interface TmdbGenre {
   name: string;
 }
 
+/** Detail page: one billed cast member (photo = TMDB profile w185). */
+export interface CastMember {
+  name: string;
+  character: string | null;
+  photo: string | null;
+}
+
+/** Detail page: a YouTube trailer/teaser (key = video id). */
+export interface TrailerInfo {
+  key: string;
+  name: string;
+  type: string; // 'Trailer' | 'Teaser'
+  publishedAt: string | null;
+}
+
+/** A subtitle track offered by Vyla for a title (player OSD). */
+export interface VylaSubtitle {
+  label: string;
+  file: string; // URL to a .vtt or .srt file
+  type: string; // 'vtt' | 'srt'
+  source: string;
+}
+
 export interface UpNextItem {
   tmdbId: number;
   title: string;

@@ -618,10 +618,7 @@ kbd {
 /* ── 7. hero ── */
 .hero {
   position: relative;
-  /* FIXED height (not min-) — the hero must not jump when the description or
-     title logo size changes between carousel slides. Content is bottom-anchored
-     and clipped; .overview/.hero-title reserve their own slots. */
-  height: 31rem;
+  min-height: 28rem;
   overflow: hidden;
   display: flex;
   align-items: flex-end;
@@ -629,6 +626,12 @@ kbd {
      provides the side gutter */
   border-radius: 1.625rem;
   margin-top: 0.5rem;
+}
+/* Home carousel variant: FIXED height so the hero never jumps when the
+   description or title logo size changes between slides. Detail keeps the
+   flexible min-height (its TV episode panel must be able to grow). */
+.hero.carousel {
+  height: 31rem;
 }
 .hero-bg {
   position: absolute;
@@ -755,6 +758,62 @@ kbd {
   gap: 0.75rem;
   flex-wrap: wrap;
   margin-bottom: 1rem;
+}
+
+/* ── detail: cast row (round TMDB profile photos, Netflix-style) ── */
+.detail-cast {
+  margin-top: 1.5rem;
+}
+.cast-row {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding: 0.25rem 0 0.75rem;
+  scrollbar-width: none;
+}
+.cast-row::-webkit-scrollbar {
+  display: none;
+}
+.cast-card {
+  flex: 0 0 auto;
+  width: 8.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.cast-card img,
+.cast-ph {
+  width: 8.5rem;
+  height: 8.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.cast-ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+}
+.cast-ph .icon {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.cast-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cast-char {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -0.25rem;
 }
 
 /* ── 8. detail extras ── */

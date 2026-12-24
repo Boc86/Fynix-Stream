@@ -22,7 +22,7 @@ import { DatabaseSync } from 'node:sqlite';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { ResolveOptions, StreamSource, VylaStatus } from '../../shared/types';
+import type { ResolveOptions, StreamSource, VylaStatus, VylaSubtitle } from '../../shared/types';
 import { getSetting, setSetting } from './settings';
 import { parseSseBuffer, toStreamSource } from './sse';
 
@@ -306,4 +306,39 @@ export async function resolveSources(
   }
   await reader.cancel().catch(() => {});
   return sources;
+}
+
+/**
+ * Subtitle tracks for a title (OSD: Subtitles section). Mirrors resolveSources
+ * auth; returns [] when the server has none or is unreachable.
+ */
+export async function vylaSubtitles(opts: ResolveOptions): Promise<VylaSubtitle[]> {
+  if (!proc || !baseUrl) await startVyla();
+  const apiKey = getSetting('vylaApiKey');
+  if (!apiKey || !baseUrl) throw new Error('vyla: not provisioned');
+
+  const authRes = await fetch(`${baseUrl}/api/auth`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!authRes.ok) throw new Error(`vyla: auth failed (${authRes.status})`);
+  const { token } = (await authRes.json()) as { token?: string };
+  if (!token) throw new Error('vyla: no token in auth response');
+
+  const q =
+    opts.mediaType === 'movie'
+      ? `/subtitles/movie/${opts.tmdbId}`
+      : `/subtitles/tv/${opts.tmdbId}/${opts.season ?? 1}/${opts.episode ?? 1}`;
+  const res = await fetch(`${baseUrl}${q}`, { headers: { 'X-Session-Token': token } });
+  if (!res.ok) return []; // 404 = no subtitles for this title
+  const data = (await res.json()) as Array<Record<string, string | undefined>>;
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((s) => typeof s.file === 'string' && s.file)
+    .map((s) => ({
+      label: s.label || s.source || 'Subtitles',
+      file: s.file as string,
+      type: s.type || 'srt',
+      source: s.source || '',
+    }));
 }

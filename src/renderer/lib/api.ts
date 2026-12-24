@@ -1,6 +1,7 @@
 // Typed wrapper over window.fynix. Every call degrades gracefully when the
 // bridge is missing (plain-browser mode): empty results, never throws into UI.
 import type {
+  CastMember,
   DiscoverOpts,
   FynixApi,
   HomeRow,
@@ -11,8 +12,10 @@ import type {
   ScrobblePayload,
   StreamSource,
   TmdbGenre,
+  TrailerInfo,
   UpNextItem,
   VylaStatus,
+  VylaSubtitle,
 } from '@shared/types';
 
 function bridge(): FynixApi | undefined {
@@ -90,6 +93,12 @@ export const tmdbGenres = (mediaType: 'movie' | 'tv') => call<TmdbGenre[]>('tmdb
 export const tmdbTop10 = () => call<MdbTitle[]>('tmdb:top10', []).catch(() => []);
 export const tmdbSpotlight = () => call<MdbTitle[]>('tmdb:spotlight', []).catch(() => []);
 export const tmdbCategories = () => call<HomeRow[]>('tmdb:categories', []).catch(() => []);
+export const tmdbCredits = (mediaType: 'movie' | 'tv', tmdbId: number) =>
+  call<CastMember[]>('tmdb:credits', [], mediaType, tmdbId).catch(() => []);
+export const tmdbTrailers = (mediaType: 'movie' | 'tv', tmdbId: number) =>
+  call<TrailerInfo[]>('tmdb:trailers', [], mediaType, tmdbId).catch(() => []);
+export const vylaSubtitles = (opts: ResolveOptions) =>
+  call<VylaSubtitle[]>('vyla:subtitles', [], opts).catch(() => []);
 export interface SeasonInfo {
   number: number;
   name: string;
