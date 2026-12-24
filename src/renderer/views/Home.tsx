@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
-import { Hero } from '@/components/Hero';
+import { Hero, type HeroSlide } from '@/components/Hero';
 import { Card, fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
-import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, tmdbTop10, profileResumePoints, mdblistWatchlist } from '@/lib/api';
+import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, tmdbTop10, tmdbSpotlight, tmdbCategories, profileResumePoints, mdblistWatchlist } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
-import type { HomeRow, MdbTitle, MdbDetail } from '@shared/types';
+import type { HomeRow } from '@shared/types';
 
 function SkeletonRow({ title, count, startRow }: { title: string; count: number; startRow: number }) {
   return (
@@ -26,13 +26,13 @@ function SkeletonRow({ title, count, startRow }: { title: string; count: number;
  */
 export function Home() {
   const [rows, setRows] = useState<HomeRow[]>([]);
+  const [catRows, setCatRows] = useState<HomeRow[]>([]);
   const [next, setNext] = useState<CardTarget[]>([]);
   const [watchlist, setWatchlist] = useState<CardTarget[]>([]);
   const [top10, setTop10] = useState<CardTarget[]>([]);
+  const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
-  const [featured, setFeatured] = useState<MdbTitle | null>(null);
-  const [featuredDetail, setFeaturedDetail] = useState<MdbDetail | null>(null);
   const epoch = useProfileStore((s) => s.epoch);
 
   useEffect(() => {
@@ -43,7 +43,14 @@ export function Home() {
     }
     let live = true;
     void (async () => {
-      const [r, u, w, t10] = await Promise.all([homeRows(), upNext(), mdblistWatchlist(), tmdbTop10()]);
+      const [r, u, w, t10, sp, cats] = await Promise.all([
+        homeRows(),
+        upNext(),
+        mdblistWatchlist(),
+        tmdbTop10(),
+        tmdbSpotlight(),
+        tmdbCategories(),
+      ]);
       if (!live) return;
       // MDBList empty/down → TMDB trending rows so Home is never blank
       const rows2 = r.some((x) => x.items.length > 0) ? r : await tmdbHome();
@@ -52,6 +59,17 @@ export function Home() {
       setWatchlist(w.map(fromMdbTitle));
       // Top 10 Today: TMDB daily trending, movies + shows interleaved (ranked rail)
       setTop10(t10.map(fromMdbTitle));
+      // Hero carousel: spotlight slides + per-slide details (cached in main)
+      const det = await Promise.allSettled(sp.map((s) => tmdbDetail(s.mediaType, s.tmdbId)));
+      if (!live) return;
+      setSlides(
+        sp.map((s, i) => ({
+          title: s,
+          detail: det[i].status === 'fulfilled' ? det[i].value : null,
+        })),
+      );
+      // Extra categories (7movies-style rails) — always below the MDBList rows
+      setCatRows(cats);
       // Continue Watching: MDBList upNext first, else local resume points
       const cwItems: CardTarget[] = u.map(fromUpNext);
       if (cwItems.length === 0) {
@@ -64,16 +82,6 @@ export function Home() {
       }
       setRows(rows2);
       setNext(cwItems);
-      // Featured hero = first title of the first populated row (trending)
-      const firstRow = rows2.find((r) => r.items.length > 0);
-      const feat = firstRow?.items[0] ?? null;
-      setFeatured(feat);
-      setFeaturedDetail(null);
-      if (feat) {
-        const det = await tmdbDetail(feat.mediaType, feat.tmdbId);
-        if (!live) return;
-        setFeaturedDetail(det);
-      }
       setLoading(false);
     })();
     return () => {
@@ -93,7 +101,13 @@ export function Home() {
   }
 
   const cw = next;
-  const hasContent = cw.length > 0 || watchlist.length > 0 || top10.length > 0 || rows.some((r) => r.items.length > 0);
+  const hasContent =
+    cw.length > 0 ||
+    watchlist.length > 0 ||
+    top10.length > 0 ||
+    slides.length > 0 ||
+    catRows.length > 0 ||
+    rows.some((r) => r.items.length > 0);
 
   return (
     <main data-testid="home">
@@ -112,7 +126,7 @@ export function Home() {
         </div>
       ) : (
         <>
-          {featured ? <Hero featured={featured} detail={featuredDetail} /> : null}
+          {slides.length > 0 ? <Hero slides={slides} /> : null}
           {top10.length > 0 ? (
             <section data-testid="top10-row">
               <div className="row-title">Top 10 Today</div>
@@ -142,6 +156,16 @@ export function Home() {
               items={row.items.map(fromMdbTitle)}
               startRow={i + 4}
               idPrefix={row.id}
+            />
+          ))}
+          {catRows.map((row, i) => (
+            <Row
+              key={row.id}
+              title={row.title}
+              items={row.items.map(fromMdbTitle)}
+              startRow={4 + rows.length + i}
+              idPrefix={row.id}
+              landscape={row.landscape}
             />
           ))}
         </>

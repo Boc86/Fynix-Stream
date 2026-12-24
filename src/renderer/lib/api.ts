@@ -88,6 +88,8 @@ export const tmdbHome = () => call<HomeRow[]>('tmdb:home', []);
 export const tmdbDiscover = (opts: DiscoverOpts) => call<MdbTitle[]>('tmdb:discover', [], opts).catch(() => []);
 export const tmdbGenres = (mediaType: 'movie' | 'tv') => call<TmdbGenre[]>('tmdb:genres', [], mediaType).catch(() => []);
 export const tmdbTop10 = () => call<MdbTitle[]>('tmdb:top10', []).catch(() => []);
+export const tmdbSpotlight = () => call<MdbTitle[]>('tmdb:spotlight', []).catch(() => []);
+export const tmdbCategories = () => call<HomeRow[]>('tmdb:categories', []).catch(() => []);
 export interface SeasonInfo {
   number: number;
   name: string;

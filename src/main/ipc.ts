@@ -24,7 +24,7 @@ import {
   setOauthNotifier,
   startDeviceLogin,
 } from './services/mdblist-oauth';
-import { hasTmdbKey, tmdbDetail, tmdbDiscover, tmdbGenres, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, tmdbTop10, validateTmdbKey } from './services/tmdb';
+import { hasTmdbKey, tmdbCategories, tmdbDetail, tmdbDiscover, tmdbGenres, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, tmdbSpotlight, tmdbTop10, validateTmdbKey } from './services/tmdb';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
@@ -205,6 +205,20 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('tmdb:top10', async () => {
     try {
       return await tmdbTop10();
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:spotlight', async () => {
+    try {
+      return await tmdbSpotlight();
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:categories', async () => {
+    try {
+      return await tmdbCategories();
     } catch {
       return [];
     }

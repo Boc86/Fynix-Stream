@@ -18,7 +18,7 @@ import { closeSettingsDb, initSettingsDb, setSetting } from './settings';
 describe('mdblist mappers', () => {
   it('maps nested search items (movie/show)', () => {
     expect(mapSearchItem({ movie: { title: 'The Dark Knight', year: 2008, ids: { tmdb: 155 } } }, 'movie')).toEqual({
-      tmdbId: 155, mediaType: 'movie', title: 'The Dark Knight', year: 2008, poster: null, score: null,
+      tmdbId: 155, mediaType: 'movie', title: 'The Dark Knight', year: 2008, poster: null, backdrop: null, score: null,
     });
     expect(mapSearchItem({ show: { name: 'Breaking Bad', year: 2008, ids: { tmdb: 1396 } } }, 'show')?.tmdbId).toBe(1396);
   });

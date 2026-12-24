@@ -38,6 +38,8 @@ export interface MdbTitle {
   title: string;
   year: number | null;
   poster: string | null;
+  /** 16:9 still/backdrop — used by landscape cards + the hero carousel. */
+  backdrop: string | null;
   score: number | null;
 }
 
@@ -91,6 +93,8 @@ export interface HomeRow {
   id: string;
   title: string;
   items: MdbTitle[];
+  /** Render 16:9 landscape cards (backdrop art) instead of portrait posters. */
+  landscape?: boolean;
 }
 
 export interface ResumePoint {

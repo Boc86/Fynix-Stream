@@ -1,16 +1,19 @@
 import { Card, type CardTarget } from './Card';
 
-/** Horizontal poster row. Renders nothing when empty (rows are data-driven). */
+/** Horizontal poster row. Renders nothing when empty (rows are data-driven).
+ *  `landscape` switches to 16:9 backdrop cards with a title overlay. */
 export function Row({
   title,
   items,
   startRow,
   idPrefix,
+  landscape = false,
 }: {
   title: string;
   items: CardTarget[];
   startRow: number;
   idPrefix: string;
+  landscape?: boolean;
 }) {
   if (items.length === 0) return null;
   const seen = new Set<string>();
@@ -23,7 +26,7 @@ export function Row({
   return (
     <section>
       <div className="row-title">{title}</div>
-      <div className="row">
+      <div className={landscape ? 'row row-landscape' : 'row'}>
         {unique.map((t, i) => (
           <Card
             key={`${t.mediaType}-${t.tmdbId}-${t.season ?? 0}`}
@@ -32,6 +35,7 @@ export function Row({
             col={i}
             target={t}
             delay={Math.min(i * 45, 450)}
+            landscape={landscape}
           />
         ))}
       </div>

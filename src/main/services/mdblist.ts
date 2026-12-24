@@ -299,6 +299,7 @@ export function mapSearchItem(raw: unknown, mediaType: 'movie' | 'show'): MdbTit
     title: String(src.title ?? src.name ?? ''),
     year: src.year != null ? Number(src.year) : null,
     poster: posterOf(src.poster),
+    backdrop: null,
     score: src.score != null ? Number(src.score) : null,
   };
 }

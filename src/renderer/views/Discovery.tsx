@@ -8,25 +8,56 @@ import { useProfileStore } from '@/app/profiles-store';
 import type { MdbTitle, TmdbGenre } from '@shared/types';
 
 const COLS = 6;
-const DECADES: (number | null)[] = [null, 2020, 2010, 2000, 1990, 1980];
-const RATINGS: (number | null)[] = [null, 6, 7, 8];
+const PANEL_COLS = 10;
+const DECADES: number[] = [2020, 2010, 2000, 1990, 1980];
+const RATINGS: number[] = [6, 7, 8];
 const SORTS = [
   { id: 'popularity', label: 'Most popular' },
   { id: 'rating', label: 'Top rated' },
   { id: 'newest', label: 'Newest' },
 ] as const;
 type SortId = (typeof SORTS)[number]['id'];
+type PanelId = 'genre' | 'year' | 'rating' | 'sort';
 
-function nextIn<T>(list: T[], cur: T): T {
-  const i = list.indexOf(cur);
-  return list[(i + 1) % list.length] ?? list[0];
+interface Opt {
+  value: number | string | null;
+  label: string;
+}
+
+/** One inline filter option (own component so the focus hook isn't in a map). */
+function DzOpt({
+  id,
+  col,
+  label,
+  active,
+  onClick,
+}: {
+  id: string;
+  col: number;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const ref = useFocusItem(id, { row: 1, col }, onClick);
+  return (
+    <button
+      ref={ref}
+      className={`dz-opt${active ? ' active' : ''}`}
+      data-testid={id}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
 }
 
 /**
- * Discovery — 7movies-style filter zone: pill chips (type toggle, genre, year,
- * rating, sort) over a poster grid, plus a "Pick one for me" dice button.
- * Chips cycle their value on select — remote/D-pad native, no mouse dialogs.
- * Data: TMDB /discover (cached per filter combination in the main process).
+ * Discovery — 7movies-style filter zone. Selecting a filter chip swaps the
+ * toolbar for an inline option row (no dropdown dialogs, no blind cycling);
+ * picking an option applies it and collapses back. Plus a "Pick one for me"
+ * dice button. Data: TMDB /discover (cached per filter combination + media
+ * type in the main process).
  */
 export function Discovery() {
   const push = useRouter((s) => s.push);
@@ -37,6 +68,7 @@ export function Discovery() {
   const [decade, setDecade] = useState<number | null>(null);
   const [ratingMin, setRatingMin] = useState<number | null>(null);
   const [sort, setSort] = useState<SortId>('popularity');
+  const [panel, setPanel] = useState<PanelId | null>(null);
   const [results, setResults] = useState<MdbTitle[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -66,27 +98,58 @@ export function Discovery() {
     };
   }, [mediaType, genreId, decade, ratingMin, sort, epoch]);
 
-  const cycleGenre = useCallback(() => {
-    const ids: (number | null)[] = [null, ...genres.map((g) => g.id)];
-    setGenreId((cur) => nextIn(ids, cur));
-  }, [genres]);
-  const cycleYear = useCallback(() => setDecade((cur) => nextIn(DECADES, cur)), []);
-  const cycleRating = useCallback(() => setRatingMin((cur) => nextIn(RATINGS, cur)), []);
-  const cycleSort = useCallback(() => setSort((cur) => nextIn(SORTS.map((s) => s.id), cur)), []);
-  const pickMovie = useCallback(() => setMediaType('movie'), []);
-  const pickTv = useCallback(() => setMediaType('tv'), []);
+  const togglePanel = (p: PanelId) => setPanel((cur) => (cur === p ? null : p));
+  const pickMovie = useCallback(() => {
+    setMediaType('movie');
+    setPanel(null);
+  }, []);
+  const pickTv = useCallback(() => {
+    setMediaType('tv');
+    setPanel(null);
+  }, []);
   const pickOne = useCallback(() => {
     if (!results.length) return;
     const t = results[Math.floor(Math.random() * results.length)];
     push('detail', fromMdbTitle(t));
   }, [results, push]);
 
+  // option rows per open panel
+  const options: Opt[] =
+    panel === 'genre'
+      ? [{ value: null, label: 'All genres' }, ...genres.map((g) => ({ value: g.id, label: g.name }))]
+      : panel === 'year'
+        ? [{ value: null, label: 'Any year' }, ...DECADES.map((d) => ({ value: d, label: `${d}s` }))]
+        : panel === 'rating'
+          ? [
+              { value: null, label: 'Any rating' },
+              ...RATINGS.map((r) => ({ value: r, label: `${r}+` })),
+            ]
+          : panel === 'sort'
+            ? SORTS.map((s) => ({ value: s.id, label: s.label }))
+            : [];
+
+  const applyOpt = (opt: Opt) => {
+    if (panel === 'genre') setGenreId(opt.value == null ? null : Number(opt.value));
+    else if (panel === 'year') setDecade(opt.value == null ? null : Number(opt.value));
+    else if (panel === 'rating') setRatingMin(opt.value == null ? null : Number(opt.value));
+    else if (panel === 'sort') setSort(opt.value as SortId);
+    setPanel(null);
+  };
+  const isActive = (opt: Opt): boolean =>
+    panel === 'genre'
+      ? genreId === opt.value
+      : panel === 'year'
+        ? decade === opt.value
+        : panel === 'rating'
+          ? ratingMin === opt.value
+          : sort === opt.value;
+
   const movieRef = useFocusItem('dz-type-movie', { row: 0, col: 0 }, pickMovie);
   const tvRef = useFocusItem('dz-type-tv', { row: 0, col: 1 }, pickTv);
-  const genreRef = useFocusItem('dz-genre', { row: 0, col: 2 }, cycleGenre);
-  const yearRef = useFocusItem('dz-year', { row: 0, col: 3 }, cycleYear);
-  const ratingRef = useFocusItem('dz-rating', { row: 0, col: 4 }, cycleRating);
-  const sortRef = useFocusItem('dz-sort', { row: 0, col: 5 }, cycleSort);
+  const genreRef = useFocusItem('dz-genre', { row: 0, col: 2 }, () => togglePanel('genre'));
+  const yearRef = useFocusItem('dz-year', { row: 0, col: 3 }, () => togglePanel('year'));
+  const ratingRef = useFocusItem('dz-rating', { row: 0, col: 4 }, () => togglePanel('rating'));
+  const sortRef = useFocusItem('dz-sort', { row: 0, col: 5 }, () => togglePanel('sort'));
   const pickRef = useFocusItem('dz-pick', { row: 0, col: 6 }, pickOne);
 
   const genreLabel = genreId
@@ -95,6 +158,9 @@ export function Discovery() {
   const yearLabel = decade ? `${decade}s` : 'Year: any';
   const ratingLabel = ratingMin ? `${ratingMin}+` : 'Rating: any';
   const sortLabel = SORTS.find((s) => s.id === sort)?.label ?? 'Most popular';
+
+  // with the option panel open it owns focus row 1; the grid shifts down
+  const gridTop = panel ? 2 : 1;
 
   return (
     <main className="view discovery" data-testid="discovery">
@@ -120,17 +186,41 @@ export function Discovery() {
             TV shows
           </button>
         </span>
-        <button ref={genreRef} className="dz-chip" data-testid="dz-genre" onClick={cycleGenre}>
-          <Icon name="funnel" /> {genreLabel} <Icon name="chevron-down" />
+        <button
+          ref={genreRef}
+          className={`dz-chip${panel === 'genre' ? ' panel-open' : ''}`}
+          data-testid="dz-genre"
+          aria-expanded={panel === 'genre'}
+          onClick={() => togglePanel('genre')}
+        >
+          <Icon name="funnel" /> {genreLabel}
         </button>
-        <button ref={yearRef} className="dz-chip" data-testid="dz-year" onClick={cycleYear}>
-          <Icon name="calendar" /> {yearLabel} <Icon name="chevron-down" />
+        <button
+          ref={yearRef}
+          className={`dz-chip${panel === 'year' ? ' panel-open' : ''}`}
+          data-testid="dz-year"
+          aria-expanded={panel === 'year'}
+          onClick={() => togglePanel('year')}
+        >
+          <Icon name="calendar" /> {yearLabel}
         </button>
-        <button ref={ratingRef} className="dz-chip" data-testid="dz-rating" onClick={cycleRating}>
-          <Icon name="star" /> {ratingLabel} <Icon name="chevron-down" />
+        <button
+          ref={ratingRef}
+          className={`dz-chip${panel === 'rating' ? ' panel-open' : ''}`}
+          data-testid="dz-rating"
+          aria-expanded={panel === 'rating'}
+          onClick={() => togglePanel('rating')}
+        >
+          <Icon name="star" /> {ratingLabel}
         </button>
-        <button ref={sortRef} className="dz-chip" data-testid="dz-sort" onClick={cycleSort}>
-          Sort: {sortLabel} <Icon name="chevron-down" />
+        <button
+          ref={sortRef}
+          className={`dz-chip${panel === 'sort' ? ' panel-open' : ''}`}
+          data-testid="dz-sort"
+          aria-expanded={panel === 'sort'}
+          onClick={() => togglePanel('sort')}
+        >
+          Sort: {sortLabel}
         </button>
         <button
           ref={pickRef}
@@ -142,12 +232,26 @@ export function Discovery() {
           <Icon name="dice" /> Pick one for me
         </button>
       </div>
+      {panel ? (
+        <div className="dz-panel" data-testid="dz-panel">
+          {options.map((opt, i) => (
+            <DzOpt
+              key={`${panel}-${i}`}
+              id={`dz-opt-${panel}-${i}`}
+              col={i % PANEL_COLS}
+              label={opt.label}
+              active={isActive(opt)}
+              onClick={() => applyOpt(opt)}
+            />
+          ))}
+        </div>
+      ) : null}
       <div className={`grid${loading ? ' is-stale' : ''}`} data-testid="dz-grid">
         {results.map((t, i) => (
           <Card
             key={`${t.mediaType}-${t.tmdbId}`}
-            id={`dz-r${Math.floor(i / COLS) + 1}c${i % COLS}`}
-            row={Math.floor(i / COLS) + 1}
+            id={`dz-r${gridTop + Math.floor(i / COLS)}c${i % COLS}`}
+            row={gridTop + Math.floor(i / COLS)}
             col={i % COLS}
             target={fromMdbTitle(t)}
             delay={Math.min(i * 30, 330)}

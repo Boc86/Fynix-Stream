@@ -109,9 +109,11 @@ interface TmdbListItem {
   id: number;
   title?: string;
   name?: string;
+  media_type?: string;
   release_date?: string;
   first_air_date?: string;
   poster_path?: string | null;
+  backdrop_path?: string | null;
   vote_average?: number;
 }
 
@@ -122,6 +124,7 @@ function toTitle(item: TmdbListItem, mediaType: 'movie' | 'tv'): MdbTitle {
     title: item.title ?? item.name ?? `#${item.id}`,
     year: parseYear(mediaType === 'movie' ? item.release_date : item.first_air_date),
     poster: item.poster_path ? IMG_POSTER + item.poster_path : null,
+    backdrop: item.backdrop_path ? IMG_BACKDROP + item.backdrop_path : null,
     score: typeof item.vote_average === 'number' ? item.vote_average : null,
   };
 }
@@ -313,7 +316,9 @@ export async function tmdbDiscover(opts: DiscoverOpts): Promise<MdbTitle[]> {
   }
   p.set('page', String(opts.page ?? 1));
   const qs = p.toString();
-  return cached(`discover:${qs}`, TTL_HOME, async () => {
+  // mediaType is part of the cache key — movie and TV queries share identical
+  // params, and without it TV requests would serve cached movie results
+  return cached(`discover:${opts.mediaType}:${qs}`, TTL_HOME, async () => {
     const data = await tmdbFetch<{ results?: TmdbListItem[] }>(`/discover/${opts.mediaType}?${qs}`);
     return (data.results ?? []).slice(0, 24).map((r) => toTitle(r, opts.mediaType));
   });
@@ -337,4 +342,53 @@ export async function tmdbTop10(): Promise<MdbTitle[]> {
     }
     return out;
   });
+}
+
+/** Hero carousel slides — daily trending (mixed), backdrop-first, top 6. */
+export async function tmdbSpotlight(): Promise<MdbTitle[]> {
+  if (!hasTmdbKey()) return [];
+  return cached('spotlight:all-day', TTL_HOME, async () => {
+    const data = await tmdbFetch<{ results?: TmdbListItem[] }>('/trending/all/day');
+    return (data.results ?? [])
+      .filter((r) => r.backdrop_path)
+      .slice(0, 6)
+      .map((r) => toTitle(r, r.media_type === 'tv' ? 'tv' : 'movie'));
+  });
+}
+
+/**
+ * Extra Home categories (7movies-style rail variety) — always rendered after
+ * the MDBList rows, each cached independently. The first row renders as
+ * landscape cards.
+ */
+export async function tmdbCategories(): Promise<HomeRow[]> {
+  if (!hasTmdbKey()) return [];
+  const specs: { id: string; title: string; path: string; mediaType: 'movie' | 'tv'; landscape?: boolean }[] = [
+    { id: 'cat-trending-day', title: 'Trending Today', path: '/trending/all/day', mediaType: 'movie', landscape: true },
+    { id: 'cat-theaters', title: 'In Theaters', path: '/movie/now_playing', mediaType: 'movie' },
+    { id: 'cat-coming-soon', title: 'Coming Soon', path: '/movie/upcoming', mediaType: 'movie' },
+    { id: 'cat-top-tv', title: 'Top Rated TV Shows', path: '/tv/top_rated', mediaType: 'tv' },
+    { id: 'cat-popular-movies', title: 'Popular Movies', path: '/movie/popular', mediaType: 'movie' },
+  ];
+  const settled = await Promise.allSettled(
+    specs.map((s) =>
+      cached(`cat:${s.id}`, TTL_HOME, async () => {
+        const data = await tmdbFetch<{ results?: TmdbListItem[] }>(s.path);
+        return {
+          id: s.id,
+          title: s.title,
+          landscape: s.landscape,
+          items: (data.results ?? [])
+            .slice(0, s.landscape ? 12 : 16)
+            .map((r) =>
+              toTitle(
+                r,
+                r.media_type === 'tv' || r.media_type === 'movie' ? r.media_type : s.mediaType,
+              ),
+            ),
+        };
+      }),
+    ),
+  );
+  return settled.flatMap((r) => (r.status === 'fulfilled' && r.value.items.length ? [r.value] : []));
 }
