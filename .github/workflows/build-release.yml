@@ -1,0 +1,69 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [dev, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y dpkg fakeroot rpm
+
+      # `npm run make` runs prepare:vyla first (stages the clean vendored Vyla
+      # server) then electron-forge make → deb + rpm on Linux.
+      - name: Build Linux packages (deb, rpm)
+        run: npm run make
+        env:
+          QA_RPATHS: 2
+
+      - name: Sanity-check packages
+        run: |
+          set -e
+          RPM=$(ls out/make/*.rpm 2>/dev/null | head -1)
+          DEB=$(ls out/make/*.deb 2>/dev/null | head -1)
+          [ -n "$RPM" ] || { echo "no rpm produced"; ls -R out/make; exit 1; }
+          [ -n "$DEB" ] || { echo "no deb produced"; ls -R out/make; exit 1; }
+          rpm -qpi "$RPM"
+          rpm -qlp "$RPM" | head -15
+          dpkg-deb -I "$DEB"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fynix-stream-linux-${{ github.sha }}
+          path: |
+            out/make/*.deb
+            out/make/*.rpm
+
+      # Tag pushes (v*) cut a GitHub Release with the packages; branch pushes
+      # just produce downloadable artifacts from the run.
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/make/*.deb
+            out/make/*.rpm
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

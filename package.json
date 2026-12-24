@@ -3,7 +3,7 @@
   "productName": "fynix-stream",
   "version": "1.0.0",
   "private": true,
-  "description": "My Electron application description",
+  "description": "Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube",
   "keywords": [],
   "license": "MIT",
   "author": {

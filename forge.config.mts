@@ -20,8 +20,18 @@ const config: ForgeConfig = {
   makers: [
     new MakerSquirrel({}),
     new MakerZIP({}, ['darwin']),
-    new MakerRpm({}),
-    new MakerDeb({}),
+    new MakerRpm({
+      icon: 'build/icon.png',
+      categories: ['Video'],
+      productDescription:
+        'Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube.',
+    }),
+    new MakerDeb({
+      icon: 'build/icon.png',
+      categories: ['Video'],
+      productDescription:
+        'Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube.',
+    }),
   ],
   plugins: [
     new VitePlugin({
