@@ -82,6 +82,22 @@ export const tmdbSearch = (q: string, mediaType: 'movie' | 'tv') =>
 export const tmdbDetail = (mediaType: 'movie' | 'tv', tmdbId: number) =>
   call<MdbDetail | null>('tmdb:detail', null, mediaType, tmdbId);
 export const tmdbHome = () => call<HomeRow[]>('tmdb:home', []);
+export interface SeasonInfo {
+  number: number;
+  name: string;
+  episodeCount: number;
+}
+export interface EpisodeInfo {
+  episode: number;
+  season: number;
+  title: string;
+  overview: string | null;
+  thumb: string | null;
+  airDate: string | null;
+  runtime: number | null;
+}
+export const tmdbSeasons = (tvId: number) => call<SeasonInfo[]>('tmdb:seasons', [], tvId);
+export const tmdbSeason = (tvId: number, season: number) => call<EpisodeInfo[]>('tmdb:season', [], tvId, season);
 export const tmdbValidate = (k: string) =>
   call<{ valid: boolean; message: string }>('tmdb:validate', { valid: false, message: '' }, k);
 

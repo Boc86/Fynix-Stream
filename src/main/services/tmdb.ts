@@ -182,6 +182,75 @@ export async function tmdbDetail(mediaType: 'movie' | 'tv', tmdbId: number): Pro
   });
 }
 
+export interface SeasonInfo {
+  number: number;
+  name: string;
+  episodeCount: number;
+}
+
+export interface EpisodeInfo {
+  episode: number;
+  season: number;
+  title: string;
+  overview: string | null;
+  thumb: string | null;
+  airDate: string | null;
+  runtime: number | null;
+}
+
+interface TmdbSeasonRaw {
+  episodes?: {
+    episode_number?: number;
+    name?: string;
+    overview?: string | null;
+    still_path?: string | null;
+    air_date?: string | null;
+    runtime?: number | null;
+  }[];
+}
+
+/** Season list for a TV show (Detail-page chips). Season 0 = specials. */
+export async function tmdbSeasons(tvId: number): Promise<SeasonInfo[]> {
+  if (!hasTmdbKey() || !tvId) return [];
+  return cached(`seasons:${tvId}`, TTL_SEARCH_DETAIL, async () => {
+    try {
+      const d = await tmdbFetch<{
+        seasons?: { season_number?: number; name?: string; episode_count?: number }[];
+      }>(`/tv/${tvId}`);
+      return (d.seasons ?? [])
+        .filter((s) => typeof s.season_number === 'number')
+        .map((s) => ({
+          number: s.season_number as number,
+          name: s.name || `Season ${s.season_number}`,
+          episodeCount: s.episode_count ?? 0,
+        }));
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Episodes of one season (Detail-page list: thumbnails, titles, air dates). */
+export async function tmdbSeason(tvId: number, season: number): Promise<EpisodeInfo[]> {
+  if (!hasTmdbKey() || !tvId) return [];
+  return cached(`season:${tvId}:${season}`, TTL_SEARCH_DETAIL, async () => {
+    try {
+      const d = await tmdbFetch<TmdbSeasonRaw>(`/tv/${tvId}/season/${season}`);
+      return (d.episodes ?? []).map((e) => ({
+        episode: e.episode_number ?? 0,
+        season,
+        title: e.name || `Episode ${e.episode_number ?? ''}`.trim(),
+        overview: e.overview || null,
+        thumb: e.still_path ? `https://image.tmdb.org/t/p/w300${e.still_path}` : null,
+        airDate: e.air_date || null,
+        runtime: e.runtime ?? null,
+      }));
+    } catch {
+      return [];
+    }
+  });
+}
+
 export async function tmdbHomeRows(): Promise<HomeRow[]> {
   if (!hasTmdbKey()) return [];
   const specs: { id: string; title: string; path: string; mediaType: 'movie' | 'tv' }[] = [

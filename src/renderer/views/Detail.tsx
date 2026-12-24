@@ -9,6 +9,10 @@ import {
   scrobble,
   titleDetail,
   tmdbDetail,
+  tmdbSeason,
+  tmdbSeasons,
+  type EpisodeInfo,
+  type SeasonInfo,
 } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { pickBest } from '@/lib/failover';
@@ -25,11 +29,11 @@ export interface DetailParams {
 }
 
 /**
- * Detail: hero (backdrop w/ poster fallback), metadata, TV season/episode
- * steppers, Play / Resume. Sources resolve silently in the background so
- * pressing Play is instant; if none are ready yet, the Player resolves them
- * itself (it shows "Finding sources…" until the first frame). Nothing on this
- * page ever auto-starts playback — the user stays in control.
+ * Detail: hero (backdrop w/ poster fallback), metadata, Play / Resume, and for
+ * TV shows a season-chip + episode-list panel (thumbnails, titles, air dates)
+ * replacing the old stepper arrows. Sources resolve silently in the background
+ * so pressing Play is instant; if none are ready yet, the Player resolves them
+ * itself. Nothing on this page ever auto-starts playback.
  */
 export function Detail() {
   const top = useRouter((s) => s.stack[s.stack.length - 1]);
@@ -40,6 +44,9 @@ export function Detail() {
   const [season, setSeason] = useState(params?.season ?? 1);
   const [episode, setEpisode] = useState(params?.episode ?? 1);
   const [resume, setResume] = useState<ResumePoint | null>(null);
+  const [seasons, setSeasons] = useState<SeasonInfo[]>([]);
+  const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
+  const [epLoading, setEpLoading] = useState(false);
   const epoch = useProfileStore((s) => s.epoch);
 
   const scrobbledStart = useRef(false);
@@ -92,6 +99,43 @@ export function Detail() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaType, tmdbId, isTv, season, episode, epoch]);
+
+  // season chips (TV) — from TMDB regardless of which detail source succeeded
+  useEffect(() => {
+    if (!isTv || !tmdbId) return;
+    let live = true;
+    void tmdbSeasons(tmdbId).then((s) => {
+      if (!live) return;
+      setSeasons(s);
+      // snap to a season that exists if the incoming one is stale
+      setSeason((cur) =>
+        s.length && !s.some((x) => x.number === cur)
+          ? (s.find((x) => x.number > 0)?.number ?? s[0].number)
+          : cur,
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [isTv, tmdbId]);
+
+  // episode list for the selected season
+  useEffect(() => {
+    if (!isTv || !tmdbId) return;
+    let live = true;
+    setEpLoading(true);
+    void tmdbSeason(tmdbId, season)
+      .then((eps) => {
+        if (live) setEpisodes(eps);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (live) setEpLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [isTv, tmdbId, season]);
 
   // Background source pre-warm — no UI, no auto-play. Results feed Play/Resume
   // so playback starts instantly; the Player re-resolves on its own if this is
@@ -161,14 +205,6 @@ export function Detail() {
 
   const inputRef = useFocusItem('detail-play', { row: 0, col: 1 }, playBest);
   const resumeRef = useFocusItem('detail-resume', { row: 0, col: 0 }, resumePlay);
-  const seasonDownRef = useFocusItem('detail-season-down', { row: 1, col: 0 }, () =>
-    setSeason((s) => Math.max(1, s - 1)),
-  );
-  const seasonUpRef = useFocusItem('detail-season-up', { row: 1, col: 1 }, () => setSeason((s) => s + 1));
-  const episodeDownRef = useFocusItem('detail-episode-down', { row: 1, col: 2 }, () =>
-    setEpisode((e) => Math.max(1, e - 1)),
-  );
-  const episodeUpRef = useFocusItem('detail-episode-up', { row: 1, col: 3 }, () => setEpisode((e) => e + 1));
 
   if (!params) return null;
 
@@ -216,31 +252,122 @@ export function Detail() {
               data-testid="detail-play"
               onClick={playBest}
             >
-              Play
+              Play{isTv ? ` · S${season}E${episode}` : ''}
             </button>
           </div>
           {isTv ? (
-            <div className="stepper-row">
-              <span className="stepper-label">Season</span>
-              <button ref={seasonDownRef} className="step-btn" data-testid="season-down" onClick={() => setSeason((s) => Math.max(1, s - 1))}>
-                ‹
-              </button>
-              <span className="step-value" data-testid="season-value">{season}</span>
-              <button ref={seasonUpRef} className="step-btn" data-testid="season-up" onClick={() => setSeason((s) => s + 1)}>
-                ›
-              </button>
-              <span className="stepper-label">Episode</span>
-              <button ref={episodeDownRef} className="step-btn" data-testid="episode-down" onClick={() => setEpisode((e) => Math.max(1, e - 1))}>
-                ‹
-              </button>
-              <span className="step-value" data-testid="episode-value">{episode}</span>
-              <button ref={episodeUpRef} className="step-btn" data-testid="episode-up" onClick={() => setEpisode((e) => e + 1)}>
-                ›
-              </button>
+            <div className="ep-panel">
+              <div className="ep-seasons" data-testid="ep-seasons">
+                {seasons.map((s, i) => (
+                  <SeasonChip
+                    key={s.number}
+                    s={s}
+                    on={season === s.number}
+                    row={-(1 + Math.floor(i / 6))}
+                    col={i % 6}
+                    onPick={() => {
+                      setSeason(s.number);
+                      setEpisode(1);
+                    }}
+                  />
+                ))}
+              </div>
+              <div className="ep-list" data-testid="ep-list">
+                {epLoading ? (
+                  <p className="muted pad">Loading episodes…</p>
+                ) : null}
+                {episodes.map((ep, i) => (
+                  <EpisodeCard
+                    key={ep.episode}
+                    ep={ep}
+                    selected={episode === ep.episode}
+                    row={10 + i}
+                    onSelect={() => setEpisode(ep.episode)}
+                  />
+                ))}
+                {!epLoading && episodes.length === 0 ? (
+                  <p className="muted pad">No episode data for this season.</p>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </div>
       </div>
     </main>
+  );
+}
+
+/** Season selector chip (D-pad focusable). */
+function SeasonChip({
+  s,
+  on,
+  row,
+  col,
+  onPick,
+}: {
+  s: SeasonInfo;
+  on: boolean;
+  row: number;
+  col: number;
+  onPick: () => void;
+}) {
+  const ref = useFocusItem(`ep-season-${s.number}`, { row, col }, onPick);
+  return (
+    <button
+      ref={ref}
+      className={`chip${on ? ' on' : ''}`}
+      data-testid={`ep-season-${s.number}`}
+      onClick={onPick}
+    >
+      {s.number === 0 ? 'Specials' : `S${s.number}`}
+      {s.episodeCount ? <span className="chip-count"> {s.episodeCount}</span> : null}
+    </button>
+  );
+}
+
+/** One episode row: thumbnail + number/title + air date/runtime + overview. */
+function EpisodeCard({
+  ep,
+  selected,
+  row,
+  onSelect,
+}: {
+  ep: EpisodeInfo;
+  selected: boolean;
+  row: number;
+  onSelect: () => void;
+}) {
+  const ref = useFocusItem(`ep-${ep.season}-${ep.episode}`, { row, col: 0 }, onSelect);
+  return (
+    <button
+      ref={ref}
+      className={`ep-card${selected ? ' sel' : ''}`}
+      data-testid={`ep-card-${ep.episode}`}
+      onClick={onSelect}
+    >
+      {ep.thumb ? (
+        <img
+          className="ep-thumb"
+          src={ep.thumb}
+          alt=""
+          loading="lazy"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+        />
+      ) : (
+        <span className="ep-thumb ep-thumb-ph" />
+      )}
+      <span className="ep-info">
+        <span className="ep-title">
+          E{ep.episode} · {ep.title}
+        </span>
+        <span className="ep-meta">
+          {ep.airDate || 'TBA'}
+          {ep.runtime ? ` · ${ep.runtime} min` : ''}
+        </span>
+        {ep.overview ? <span className="ep-overview">{ep.overview}</span> : null}
+      </span>
+    </button>
   );
 }

@@ -22,7 +22,7 @@ import {
   setOauthNotifier,
   startDeviceLogin,
 } from './services/mdblist-oauth';
-import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch, validateTmdbKey } from './services/tmdb';
+import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, validateTmdbKey } from './services/tmdb';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
@@ -108,6 +108,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   // TMDB fallback catalog (works without MDBList)
   ipcMain.handle('tmdb:status', () => ({ hasKey: hasTmdbKey() }));
+  ipcMain.handle('tmdb:seasons', (_e, tvId: number) => tmdbSeasons(Number(tvId) || 0));
+  ipcMain.handle('tmdb:season', (_e, tvId: number, season: number) =>
+    tmdbSeason(Number(tvId) || 0, Number(season) || 1),
+  );
   ipcMain.handle('tmdb:search', (_e, q: string, mediaType: 'movie' | 'tv') =>
     tmdbSearch(String(q || ''), mediaType === 'tv' ? 'tv' : 'movie'),
   );

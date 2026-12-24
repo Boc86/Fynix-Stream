@@ -1318,6 +1318,80 @@ kbd {
   z-index: 5;
 }
 
+/* ---- detail: episode list (TV) ---- */
+.ep-panel {
+  margin-top: 18px;
+  max-width: 860px;
+}
+.ep-seasons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.chip-count {
+  opacity: 0.7;
+  font-size: 0.78em;
+}
+.ep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 42vh;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.ep-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ep-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.ep-card.sel {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ep-thumb {
+  width: 148px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  flex: none;
+}
+.ep-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ep-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.ep-meta {
+  font-size: 0.78rem;
+  color: var(--text-faint);
+}
+.ep-overview {
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.65);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* ---- settings: EPG sources + toggles ---- */
 .src-grid {
   display: grid;

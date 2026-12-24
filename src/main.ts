@@ -33,6 +33,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Media app: playback is always user-initiated (click/remote), so allow
+      // autoplay without a gesture chain instead of falling back to muted.
+      autoplayPolicy: 'no-user-gesture-required',
       zoomFactor: scale, // 4K displays get 2x UI scale automatically
     },
   });

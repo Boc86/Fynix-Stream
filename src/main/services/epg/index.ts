@@ -36,13 +36,16 @@ const REFRESH_EVERY_MS = 12 * 3600_000;
 export function initEpg(onProgress?: (p: EpgProgress) => void): void {
   initEpgDb(path.join(app.getPath('userData'), 'epg', 'epg.db'));
   progressCb = onProgress ?? null;
-  // First run: refresh soon (playlist catalog is still filling, matching re-runs
-  // on the next cycle anyway). Stale guide: refresh after startup settles.
+  // Cache-first: only schedule a startup refresh when the guide is missing or
+  // older than the interval — a fresh guide must not re-download hundreds of MB
+  // on every launch. The interval timer keeps it fresh while running.
   const last = Number(epgGetMeta('lastRefresh') ?? 0);
-  const delay = !last ? 15_000 : Date.now() - last > REFRESH_EVERY_MS ? 45_000 : 120_000;
-  setTimeout(() => {
-    refreshEpg().catch((e) => console.error('[epg] background refresh failed (non-fatal):', e));
-  }, delay);
+  if (!last || Date.now() - last > REFRESH_EVERY_MS) {
+    const delay = !last ? 15_000 : 45_000;
+    setTimeout(() => {
+      refreshEpg().catch((e) => console.error('[epg] background refresh failed (non-fatal):', e));
+    }, delay);
+  }
   refreshTimer = setInterval(() => {
     refreshEpg().catch(() => {});
   }, REFRESH_EVERY_MS);

@@ -4,7 +4,7 @@
 // Runs in the background at startup + every 24h + manual "Refresh channels".
 
 import { parseM3u } from './m3u';
-import { getMeta, markStaleDead, setMeta, upsertChannels } from './catalog';
+import { channelCount, getMeta, markStaleDead, setMeta, upsertChannels } from './catalog';
 
 export const ZILLA_BASE = 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/';
 export const DEFAULT_PLAYLISTS = [
@@ -38,10 +38,12 @@ let bootTimer: ReturnType<typeof setTimeout> | null = null;
 
 type Fetched = { text: string | null; etag: string | null; lastModified: string | null };
 
-async function fetchPlaylist(file: string): Promise<Fetched> {
+async function fetchPlaylist(file: string, force = false): Promise<Fetched> {
   const url = ZILLA_BASE + file;
   const headers: Record<string, string> = { 'user-agent': UA };
-  const cached = getMeta(`playlist:${file}`);
+  // force (empty catalog) → ignore cached ETags so unchanged playlists still
+  // re-deliver their channels
+  const cached = force ? null : getMeta(`playlist:${file}`);
   if (cached) {
     try {
       const j = JSON.parse(cached) as { etag?: string | null; lastModified?: string | null };
@@ -68,8 +70,10 @@ export async function refreshPlaylists(
   if (refreshing) throw new Error('IPTV refresh already running');
   refreshing = true;
   const startedAt = Date.now();
+  // Empty catalog (first run, or a bad sweep) → re-fetch everything, ETags ignored.
+  const force = channelCount() === 0;
   let playlistsDone = 0;
-  const fetched: string[] = [];
+  const swept: string[] = []; // playlists actually re-downloaded AND parsed
   let channels = 0;
   try {
     send({ phase: 'downloading', index: 0, total: DEFAULT_PLAYLISTS.length });
@@ -77,11 +81,11 @@ export async function refreshPlaylists(
       const file = DEFAULT_PLAYLISTS[i];
       send({ phase: 'downloading', playlist: file, index: i + 1, total: DEFAULT_PLAYLISTS.length });
       try {
-        const { text, etag, lastModified } = await fetchPlaylist(file);
+        const { text, etag, lastModified } = await fetchPlaylist(file, force);
         setMeta(`playlist:${file}`, JSON.stringify({ etag, lastModified }));
         playlistsDone++;
-        fetched.push(file);
-        if (text === null) continue; // 304 — unchanged, skip parse
+        if (text === null) continue; // 304 — unchanged: no re-upsert, no sweep
+        swept.push(file);
         send({ phase: 'parsing', playlist: file, index: i + 1, total: DEFAULT_PLAYLISTS.length });
         const parsed = parseM3u(text);
         upsertChannels(file, parsed, startedAt);
@@ -98,10 +102,11 @@ export async function refreshPlaylists(
         send({ phase: 'error', playlist: file, message: String((e as Error)?.message ?? e) });
       }
     }
-    // Only sweep stale channels for playlists we actually reached: when every
-    // fetch failed (offline / rate-limited) the existing catalog stays alive
-    // instead of Live TV suddenly showing nothing.
-    if (fetched.length) markStaleDead(fetched, startedAt);
+    // Sweep only playlists that were actually re-downloaded and parsed. A 304
+    // means "unchanged" — sweeping after one would mark the entire unchanged
+    // catalog stale (Live TV goes empty). If every fetch failed (offline /
+    // rate-limited), the existing catalog stays alive.
+    if (swept.length) markStaleDead(swept, startedAt);
     setMeta('lastRefresh', String(Date.now()));
     send({ phase: 'done', channels, playlists: playlistsDone });
     return { playlists: playlistsDone, channels };
@@ -113,10 +118,16 @@ export async function refreshPlaylists(
 /** Background refresh at startup (+5s) and every 24h. Never blocks the UI. */
 export function startIptvRefresh(send: (p: IptvProgress) => void): void {
   stopIptvRefresh();
-  bootTimer = setTimeout(() => {
-    void refreshPlaylists(send).catch(() => {});
-  }, 5_000);
-  bootTimer.unref?.();
+  // Cache-first: no startup download when the catalog is populated and the
+  // last refresh is inside the interval. The 24 h timer keeps it fresh while
+  // the app runs; Settings still offers a manual refresh.
+  const last = lastRefreshTime();
+  if (!last || Date.now() - last > REFRESH_INTERVAL_MS || channelCount() === 0) {
+    bootTimer = setTimeout(() => {
+      void refreshPlaylists(send).catch(() => {});
+    }, 5_000);
+    bootTimer.unref?.();
+  }
   timer = setInterval(() => {
     void refreshPlaylists(send).catch(() => {});
   }, REFRESH_INTERVAL_MS);
