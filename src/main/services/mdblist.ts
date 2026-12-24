@@ -369,6 +369,13 @@ export function buildScrobblePayload(p: ScrobblePayload): Record<string, unknown
 
 // ── public API ──
 
+/** User-scoped cache key: profile A's up-next / resume / watched / recommended
+ *  data must never be served to profile B after a switch — the settings-DB
+ *  cache is shared, so personal keys carry the active profile id. */
+function ukey(base: string): string {
+  return `${base}:${getActiveProfile()?.id ?? 'none'}`;
+}
+
 export async function mdblistSearch(q: string, mediaType: 'movie' | 'show'): Promise<MdbTitle[]> {
   const query = q.trim();
   if (!query) return [];
@@ -381,7 +388,7 @@ export async function mdblistSearch(q: string, mediaType: 'movie' | 'show'): Pro
 }
 
 export async function mdblistUpNext(): Promise<UpNextItem[]> {
-  const { data } = await cachedStale('upnext', 15 * 60_000, () =>
+  const { data } = await cachedStale(ukey('upnext'), 15 * 60_000, () =>
     mdblistApi<{ items?: unknown[] }>('/upnext?limit=20&hide_unreleased=true'),
   );
   return (data?.items ?? []).map(mapUpnextItem).filter((t): t is UpNextItem => t !== null);
@@ -395,7 +402,7 @@ export async function mdblistDetail(mediaType: 'movie' | 'show', tmdbId: number)
 }
 
 export async function mdblistResume(): Promise<ResumePoint[]> {
-  const { data } = await cachedStale('resume', 5 * 60_000, () => mdblistApi<unknown[]>('/sync/playback'));
+  const { data } = await cachedStale(ukey('resume'), 5 * 60_000, () => mdblistApi<unknown[]>('/sync/playback'));
   if (!Array.isArray(data)) return [];
   const out: ResumePoint[] = [];
   for (const raw of data) {
@@ -459,7 +466,7 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
     };
   };
   const recommended = async (): Promise<HomeRow | null> => {
-    const { data } = await cachedStale('recommended', 60 * 60_000, () =>
+    const { data } = await cachedStale(ukey('recommended'), 60 * 60_000, () =>
       mdblistApi<{ sections?: Array<Record<string, unknown>> }>('/lists/recommended'),
     );
     const sections = data?.sections ?? [];
@@ -468,7 +475,7 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
     let rawItems = sec.items;
     const slug = sec.section ?? sec.slug;
     if ((!rawItems || rawItems.length === 0) && slug) {
-      const items = await cachedStale(`recommended-items:${slug}`, 30 * 60_000, () =>
+      const items = await cachedStale(ukey(`recommended-items:${slug}`), 30 * 60_000, () =>
         mdblistApi<{ movies?: unknown[]; shows?: unknown[] }>(`/lists/recommended/${slug}/items?limit=20&append_to_response=poster`),
       );
       rawItems = [...(items.data?.movies ?? []), ...(items.data?.shows ?? [])];
@@ -494,7 +501,7 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
 export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
 
 export async function mdblistWatchedEpisodes(): Promise<MdbWatchedEpisode[]> {
-  const { data } = await cachedStale('watched-episodes', 15 * 60_000, () =>
+  const { data } = await cachedStale(ukey('watched-episodes'), 15 * 60_000, () =>
     mdblistApi<{
       episodes?: Array<{ episode?: { season?: number; number?: number; show?: { ids?: { tmdb?: number } } } }>;
       shows?: Array<{
