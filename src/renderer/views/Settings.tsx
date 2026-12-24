@@ -292,18 +292,18 @@ export function Settings() {
   };
 
   const srcCount = epg?.sources.length ?? 6;
-  const epgRow = 2 + Math.ceil(srcCount / 2);
+  const epgRow = 4 + Math.ceil(srcCount / 2);
   const shortcutRow = epgRow + 2; // after autoplay (epgRow + 1)
 
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
-  const iptvRef = useFocusItem('set-iptv-refresh', { row: 1, col: 0 }, () => void doRefreshIptv());
-  const manageRef = useFocusItem('set-manage-channels', { row: 1, col: 1 }, () => push('channels'));
+  const iptvRef = useFocusItem('set-iptv-refresh', { row: 3, col: 0 }, () => void doRefreshIptv());
+  const manageRef = useFocusItem('set-manage-channels', { row: 3, col: 1 }, () => push('channels'));
   const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
   const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
-  const fanartInputRef = useFocusItem('set-fanart-input', { row: epgRow + 6, col: 0 });
-  const fanartSaveRef = useFocusItem('set-fanart-save', { row: epgRow + 6, col: 1 }, () => void saveFanartKey());
-  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 7, col: 0 }, () => push('profiles'));
+  const fanartInputRef = useFocusItem('set-fanart-input', { row: 2, col: 0 });
+  const fanartSaveRef = useFocusItem('set-fanart-save', { row: 2, col: 1 }, () => void saveFanartKey());
+  const profilesRef = useFocusItem('set-profiles', { row: 1, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
 
@@ -311,6 +311,9 @@ export function Settings() {
     <main data-testid="settings">
       <div className="view">
         <h1>Settings</h1>
+
+        <div className="settings-group">
+          <div className="settings-group-title">Account</div>
 
         <section className="settings-section">
           <h2>MDBList</h2>
@@ -353,11 +356,74 @@ export function Settings() {
         </section>
 
         <section className="settings-section">
+          <h2>Profile</h2>
+          <p className="muted" data-testid="set-profile-name">
+            {profile ? profile.name : '—'}
+          </p>
+          <div className="btn-row">
+            <button
+              ref={profilesRef}
+              className="btn"
+              data-testid="set-profiles"
+              onClick={() => push('profiles')}
+            >
+              Switch profile
+            </button>
+          </div>
+        </section>
+        </div>
+
+        <div className="settings-group">
+          <div className="settings-group-title">Catalog</div>
+
+        <section className="settings-section">
           <h2>TMDB</h2>
           <p className="muted" data-testid="set-tmdb-status">
             {tmdb?.hasKey ? 'API key configured — fallback catalog active' : 'No API key — catalog fallback disabled'}
           </p>
         </section>
+
+        <section className="settings-section">
+          <h2>Title Logos</h2>
+          <p className="muted" data-testid="set-fanart-status">
+            {fanart?.hasKey
+              ? 'fanart.tv key configured — logos show on the spotlight and detail pages'
+              : 'No fanart.tv API key — title logos disabled (fanart.tv → My Profile → API Keys)'}
+          </p>
+          <div className="btn-row">
+            <input
+              ref={fanartInputRef}
+              className="picker-input"
+              data-testid="set-fanart-input"
+              type="text"
+              value={fanartInput}
+              placeholder="fanart.tv API key"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setFanartInput(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void saveFanartKey();
+                }
+              }}
+            />
+            <button
+              ref={fanartSaveRef}
+              className="btn"
+              data-testid="set-fanart-save"
+              disabled={fanartInput.trim().length === 0}
+              onClick={() => void saveFanartKey()}
+            >
+              Save key
+            </button>
+          </div>
+        </section>
+        </div>
+
+        <div className="settings-group">
+          <div className="settings-group-title">Live TV</div>
 
         <section className="settings-section">
           <h2>Live TV</h2>
@@ -404,7 +470,7 @@ export function Settings() {
               <SourceToggle
                 key={s.id}
                 src={s}
-                pos={{ row: 2 + Math.floor(i / 2), col: i % 2 }}
+                pos={{ row: 4 + Math.floor(i / 2), col: i % 2 }}
                 onToggle={() => void toggleSource(s)}
               />
             ))}
@@ -426,6 +492,10 @@ export function Settings() {
             </p>
           ) : null}
         </section>
+        </div>
+
+        <div className="settings-group">
+          <div className="settings-group-title">Playback</div>
 
         <section className="settings-section">
           <h2>Playback</h2>
@@ -441,6 +511,10 @@ export function Settings() {
           </div>
           <p className="muted">When on, the next episode starts automatically after the current one ends.</p>
         </section>
+        </div>
+
+        <div className="settings-group">
+          <div className="settings-group-title">Remote</div>
 
         <section className="settings-section">
           <h2>Remote &amp; Shortcuts</h2>
@@ -461,66 +535,16 @@ export function Settings() {
             ))}
           </div>
         </section>
+        </div>
 
-        <section className="settings-section">
-          <h2>Title Logos</h2>
-          <p className="muted" data-testid="set-fanart-status">
-            {fanart?.hasKey
-              ? 'fanart.tv key configured — logos show on the spotlight and detail pages'
-              : 'No fanart.tv API key — title logos disabled (fanart.tv → My Profile → API Keys)'}
-          </p>
-          <div className="btn-row">
-            <input
-              ref={fanartInputRef}
-              className="picker-input"
-              data-testid="set-fanart-input"
-              type="text"
-              value={fanartInput}
-              placeholder="fanart.tv API key"
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => setFanartInput(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void saveFanartKey();
-                }
-              }}
-            />
-            <button
-              ref={fanartSaveRef}
-              className="btn"
-              data-testid="set-fanart-save"
-              disabled={fanartInput.trim().length === 0}
-              onClick={() => void saveFanartKey()}
-            >
-              Save key
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <h2>Profile</h2>
-          <p className="muted" data-testid="set-profile-name">
-            {profile ? profile.name : '—'}
-          </p>
-          <div className="btn-row">
-            <button
-              ref={profilesRef}
-              className="btn"
-              data-testid="set-profiles"
-              onClick={() => push('profiles')}
-            >
-              Switch profile
-            </button>
-          </div>
-        </section>
+        <div className="settings-group">
+          <div className="settings-group-title">About</div>
 
         <section className="settings-section">
           <h2>About</h2>
           <p className="muted" data-testid="set-version">Fynix Stream {version}</p>
         </section>
+        </div>
       </div>
     </main>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusItem } from '@/lib/focus';
 import {
   fanartSetKey,
@@ -26,6 +26,34 @@ type Step = 'name' | 'mdb' | 'tmdb' | 'fanart';
  *  4. fanart.tv: API key for title logos on the spotlight/detail pages, or skip.
  * Finishing (or skipping) sets onboardingDone and opens the app.
  */
+/** Branded shell shared by every onboarding step: Fynix Stream wordmark, the
+ *  animated step content (keyed by step so each transition replays), and a
+ *  4-segment progress indicator. */
+function OnbShell({ step, children }: { step: number; children: ReactNode }) {
+  return (
+    <main className="view onboarding" data-testid="onboarding">
+      <div className="onb-brand">
+        <span className="onb-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
+            <path d="M8.5 5.6v12.8c0 .8.9 1.3 1.6.9l10.4-6.4c.6-.4.6-1.4 0-1.8L10.1 4.7c-.7-.4-1.6.1-1.6.9z" />
+          </svg>
+        </span>
+        <span className="onb-brand-name">
+          FYNIX<em>STREAM</em>
+        </span>
+      </div>
+      <div className="onb-step" key={step} data-onb-step={step}>
+        {children}
+      </div>
+      <div className="onb-dots" aria-label={`Step ${step} of 4`}>
+        {[1, 2, 3, 4].map((i) => (
+          <span key={i} className={i <= step ? 'on' : ''} />
+        ))}
+      </div>
+    </main>
+  );
+}
+
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState<Step>('name');
   const [profileName, setProfileName] = useState('');
@@ -158,7 +186,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   if (step === 'name') {
     return (
-      <main className="view onboarding" data-testid="onboarding">
+      <OnbShell step={1}>
         <h1>Welcome to Fynix Stream</h1>
         <p className="muted">
           What should we call you? Each profile keeps its own MDBList sign-in, watchlist
@@ -192,17 +220,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         >
           Continue
         </button>
-        <p className="muted">Step 1 of 4</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
-      </main>
+      </OnbShell>
     );
   }
 
   if (step === 'fanart') {
     return (
-      <main className="view onboarding" data-testid="onboarding">
+      <OnbShell step={4}>
         <h1>Add title logos</h1>
         <p className="muted">
           fanart.tv provides the logo artwork shown on the spotlight and detail pages. Paste
@@ -243,17 +270,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         >
           Skip for now
         </button>
-        <p className="muted">Step 4 of 4</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
-      </main>
+      </OnbShell>
     );
   }
 
   if (step === 'tmdb') {
     return (
-      <main className="view onboarding" data-testid="onboarding">
+      <OnbShell step={3}>
         <h1>Add your TMDB key</h1>
         <p className="muted">
           TMDB powers catalogs, search and metadata whenever MDBList is unavailable.
@@ -299,16 +325,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {tmdbErr}
           </p>
         ) : null}
-        <p className="muted">Step 3 of 4 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
-      </main>
+      </OnbShell>
     );
   }
 
   return (
-    <main className="view onboarding" data-testid="onboarding">
+    <OnbShell step={2}>
       <h1>Connect MDBList</h1>
       <p className="muted">
         Fynix Stream uses MDBList for lists, watch tracking and recommendations. Sign in
@@ -406,10 +431,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </>
       )}
       {error ? <p className="error" data-testid="onb-error">{error}</p> : null}
-      <p className="muted">Step 2 of 4</p>
       {!hasBackend() ? (
         <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
       ) : null}
-    </main>
+    </OnbShell>
   );
 }

@@ -31,6 +31,7 @@ export function Row({
             row={startRow}
             col={i}
             target={t}
+            delay={Math.min(i * 45, 450)}
           />
         ))}
       </div>

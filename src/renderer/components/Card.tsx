@@ -28,23 +28,34 @@ export function fromUpNext(u: UpNextItem): CardTarget {
   };
 }
 
-/** Poster cards are fixed --card-w × --card-h everywhere (zero layout bounce). */
+/** Poster cards are fixed --card-w × --card-h everywhere (zero layout bounce).
+ *  Posters carry no text label (the artwork speaks); a title tile is the
+ *  fallback when artwork is missing. `delay` staggers the entrance animation. */
 export function Card({
   id,
   row,
   col,
   target,
+  delay = 0,
 }: {
   id: string;
   row: number;
   col: number;
   target: CardTarget;
+  delay?: number;
 }) {
   const push = useRouter((s) => s.push);
   const open = useCallback(() => push('detail', target), [push, target]);
   const ref = useFocusItem(id, { row, col }, open);
   return (
-    <button ref={ref} className="card" data-testid={id} onClick={open} aria-label={target.title}>
+    <button
+      ref={ref}
+      className="card"
+      data-testid={id}
+      onClick={open}
+      aria-label={target.title}
+      style={delay ? { animationDelay: `${delay}ms` } : undefined}
+    >
       {target.poster ? (
         <img
           src={target.poster}
@@ -55,8 +66,9 @@ export function Card({
             e.currentTarget.style.display = 'none';
           }}
         />
-      ) : null}
-      <span className="card-title">{target.title}</span>
+      ) : (
+        <span className="card-title-fallback">{target.title}</span>
+      )}
     </button>
   );
 }
