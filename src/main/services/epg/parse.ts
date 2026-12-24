@@ -1,10 +1,14 @@
-// Streaming XMLTV parser. Feeds run 3–60 MB decompressed (100k+ <programme>
-// blocks), so we scan incrementally with indexOf (regex over huge strings is
-// slower and allocation-heavy), decode entities/CDATA, convert XMLTV
-// timestamps ("20261223.210000 +0000") to unix seconds, and batch-insert
-// inside a single transaction.
+// Streaming XMLTV parser. Feeds run 3–350 MB decompressed (millions of
+// <programme> blocks), so we scan incrementally with indexOf (regex over huge
+// strings is slower and allocation-heavy), decode entities/CDATA, convert
+// XMLTV timestamps ("20261223.210000 +0000") to unix seconds, and batch-insert
+// in per-chunk transactions. The read loop is async and yields after every
+// chunk so a huge feed never freezes the main process. Committing per chunk
+// (instead of one giant transaction) keeps the WAL bounded — a single
+// transaction ballooned it past 300 MB on the 336 MB open-us feed — and a
+// crash only loses the chunk in flight.
 
-import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import type { StatementSync } from 'node:sqlite';
 import { getEpgDb } from './db';
 
@@ -14,7 +18,7 @@ export type ParseResult = { channels: number; programmes: number; seconds: numbe
 const CHUNK = 4 * 1024 * 1024;
 const DESC_MAX = 600;
 
-export function parseXmltvFile(file: string, onProgress?: ParseProgress): ParseResult {
+export async function parseXmltvFile(file: string, onProgress?: ParseProgress): Promise<ParseResult> {
   const t0 = Date.now();
   const db = getEpgDb();
   const insChan = db.prepare(
@@ -25,38 +29,51 @@ export function parseXmltvFile(file: string, onProgress?: ParseProgress): ParseR
   );
 
   const counters = { channels: 0, programmes: 0 };
-  db.exec('BEGIN');
-  try {
-    // Rolling buffer: hold back from the start of the last incomplete element.
-    let buf = '';
-    let pos = 0;
-    const fd = fs.openSync(file, 'r');
+  // Per-chunk transactions: bounded WAL, fast commits, crash-resilient.
+  const commitChunk = (fn: () => void): void => {
+    db.exec('BEGIN');
     try {
-      const chunk = Buffer.alloc(CHUNK);
-      for (;;) {
-        const n = fs.readSync(fd, chunk, 0, CHUNK, null);
-        if (n === 0) break;
-        buf += chunk.subarray(0, n).toString('utf8');
-        pos = scanBlocks(buf, pos, counters, insChan, insProg, false);
-        onProgress?.(counters.programmes, `${counters.programmes.toLocaleString()} programmes…`);
-        // Drop the processed prefix so the buffer stays small.
-        if (pos > CHUNK) {
-          buf = buf.slice(pos);
-          pos = 0;
-        }
+      fn();
+      db.exec('COMMIT');
+    } catch (e) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        /* ignore */
       }
+      throw e;
+    }
+  };
+  // Rolling buffer: hold back from the start of the last incomplete element.
+  let buf = '';
+  let pos = 0;
+  const fh = await fsp.open(file, 'r');
+  const decoder = new TextDecoder('utf-8');
+  try {
+    const chunk = Buffer.alloc(CHUNK);
+    for (;;) {
+      const { bytesRead } = await fh.read(chunk, 0, CHUNK, null);
+      if (bytesRead === 0) break;
+      // stream:true keeps multi-byte chars split across chunk boundaries intact.
+      buf += decoder.decode(chunk.subarray(0, bytesRead), { stream: true });
+      commitChunk(() => {
+        pos = scanBlocks(buf, pos, counters, insChan, insProg, false);
+      });
+      onProgress?.(counters.programmes, `${counters.programmes.toLocaleString()} programmes…`);
+      // Drop the processed prefix so the buffer stays small.
+      if (pos > CHUNK) {
+        buf = buf.slice(pos);
+        pos = 0;
+      }
+      // Yield to the event loop so IPC/window handling stays responsive.
+      await new Promise<void>((r) => setImmediate(r));
+    }
+    buf += decoder.decode(); // flush any held bytes
+    commitChunk(() => {
       scanBlocks(buf, pos, counters, insChan, insProg, true);
-    } finally {
-      fs.closeSync(fd);
-    }
-    db.exec('COMMIT');
-  } catch (e) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      /* ignore */
-    }
-    throw e;
+    });
+  } finally {
+    await fh.close();
   }
 
   onProgress?.(counters.programmes, 'parse complete');
@@ -126,12 +143,22 @@ function firstText(block: string, tag: string): string | null {
   return textOf(block, tag);
 }
 
+// Attribute/lang regexes are compiled once per distinct name/lang — the old
+// per-call `new RegExp` allocated millions of throwaway objects on big feeds.
+const attrReCache = new Map<string, RegExp>();
+const langReCache = new Map<string, RegExp>();
+
 /** Extract an attribute value from the first tag of an XML block. */
 function attr(block: string, name: string): string | null {
   const gt = block.indexOf('>');
   if (gt === -1) return null;
   const head = block.slice(0, gt);
-  const m = head.match(new RegExp(`${name}\\s*=\\s*"([^"]*)"`, 'i'));
+  let re = attrReCache.get(name);
+  if (!re) {
+    re = new RegExp(`${name}\\s*=\\s*"([^"]*)"`, 'i');
+    attrReCache.set(name, re);
+  }
+  const m = head.match(re);
   return m ? decode(m[1]) : null;
 }
 
@@ -152,11 +179,16 @@ function textOf(block: string, tag: string): string | null {
 function langText(block: string, tag: string, lang: string): string | null {
   const open = `<${tag}`;
   let i = block.indexOf(open);
+  let re = langReCache.get(lang);
+  if (!re) {
+    re = new RegExp(`lang\\s*=\\s*"${lang}"`, 'i');
+    langReCache.set(lang, re);
+  }
   while (i !== -1) {
     const gt = block.indexOf('>', i);
     if (gt === -1) return null;
     const head = block.slice(i, gt);
-    if (new RegExp(`lang\\s*=\\s*"${lang}"`, 'i').test(head)) {
+    if (re.test(head)) {
       const close = `</${tag}>`;
       const j = block.indexOf(close, gt);
       if (j === -1) return null;

@@ -127,13 +127,13 @@ async function doRefresh(): Promise<RefreshSummary> {
       // 304 + we already parsed this exact file → nothing to do.
       if (dl.state === 'unchanged' && haveData) continue;
       emit('parse', `Parsing ${s.label}…`, s.id);
-      const r = parseXmltvFile(dl.file, (_done, note) => emit('parse', note, s.id));
+      const r = await parseXmltvFile(dl.file, (_done, note) => emit('parse', note, s.id));
       ok++;
       parsedProgs += r.programmes;
       emit('parse', `${s.label}: ${r.programmes.toLocaleString()} programmes in ${r.seconds}s`, s.id);
     }
     emit('match', 'Matching channels…');
-    const m = buildMatches();
+    const m = await buildMatches();
     const pruned = pruneEpg(Math.floor(Date.now() / 1000));
     epgSetMeta('lastRefresh', String(Date.now()));
     emit(
