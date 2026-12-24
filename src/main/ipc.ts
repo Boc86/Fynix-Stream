@@ -36,6 +36,7 @@ import {
   setIptvFavorite,
   setLastChannel,
   setResumePoint,
+  updateProfile,
   type ResumeInput,
 } from './services/profiles';
 import {
@@ -178,6 +179,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('profiles:active', () => getActiveProfile());
   ipcMain.handle('profiles:create', (_e, name: string, color?: string) => createProfile(name, color));
   ipcMain.handle('profiles:set', (_e, id: string) => setActiveProfile(id));
+  ipcMain.handle('profiles:update', (_e, id: string, patch: { name?: string; color?: string }) =>
+    updateProfile(id, patch),
+  );
   ipcMain.handle('profiles:setResume', (_e, p: ResumeInput) => {
     const prof = getActiveProfile();
     if (prof) setResumePoint(prof.id, p);

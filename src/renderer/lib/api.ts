@@ -184,6 +184,8 @@ export const getActiveProfile = () => call<ProfileInfo | null>('profiles:active'
 export const createProfile = (name: string, color?: string) =>
   call<ProfileInfo | null>('profiles:create', null, name, color);
 export const setActiveProfile = (id: string) => call<ProfileInfo | null>('profiles:set', null, id);
+export const updateProfile = (id: string, patch: { name?: string; color?: string }) =>
+  call<ProfileInfo | null>('profiles:update', null, id, patch);
 export const profileResumePoints = () => call<ProfileResumeInput[]>('profiles:resume', []);
 
 export async function setResumePoint(p: ProfileResumeInput): Promise<boolean> {

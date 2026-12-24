@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusItem } from '@/lib/focus';
 import {
+  getActiveProfile,
   hasBackend,
   mdbOauthStart,
   mdbOauthStatus,
@@ -9,20 +10,23 @@ import {
   setMdbKey,
   setSetting,
   tmdbValidate,
+  updateProfile,
   type MdbDeviceLogin,
   type MdbOauthStatus,
 } from '@/lib/api';
 
-type Step = 'mdb' | 'tmdb';
+type Step = 'name' | 'mdb' | 'tmdb';
 
 /**
- * First-run onboarding — two steps:
- *  1. MDBList: OAuth device-code sign-in (recommended) or API key, or skip.
- *  2. TMDB: API key validated live against TMDB, or skip.
+ * First-run onboarding — three steps:
+ *  1. Name: what to call this profile (renames the default profile).
+ *  2. MDBList: OAuth device-code sign-in (recommended) or API key, or skip.
+ *  3. TMDB: API key validated live against TMDB, or skip.
  * Finishing (or skipping) sets onboardingDone and opens the app.
  */
 export function Onboarding({ onDone }: { onDone: () => void }) {
-  const [step, setStep] = useState<Step>('mdb');
+  const [step, setStep] = useState<Step>('name');
+  const [profileName, setProfileName] = useState('');
   const [status, setStatus] = useState<MdbOauthStatus | null>(null);
   const [clientId, setClientId] = useState('');
   const [device, setDevice] = useState<MdbDeviceLogin | null>(null);
@@ -40,13 +44,21 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     onDone();
   }, [onDone]);
 
-  // Already connected via OAuth (tokens from an earlier run)? → TMDB step.
+  // Already connected via OAuth (tokens from an earlier run)? The MDB step
+  // render below checks `status.connected`; the name step still comes first.
   useEffect(() => {
-    void mdbOauthStatus().then((s) => {
-      setStatus(s);
-      if (s.connected) setStep('tmdb');
-    });
+    void mdbOauthStatus().then((s) => setStatus(s));
   }, []);
+
+  const submitName = useCallback(async () => {
+    const n = profileName.trim();
+    if (!n) return;
+    const active = await getActiveProfile();
+    if (active) await updateProfile(active.id, { name: n });
+    const s = await mdbOauthStatus();
+    setStatus(s);
+    setStep(s.connected ? 'tmdb' : 'mdb');
+  }, [profileName]);
 
   // Device-code login stage events.
   useEffect(() => {
@@ -117,16 +129,63 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     setTmdbErr(r.message || 'TMDB rejected this key — check themoviedb.org/settings/api');
   }, [tmdbKey, tmdbBusy, finish]);
 
-  // Step 1 focus
+  // Step 1 focus (name)
+  const nameInputRef = useFocusItem('onb-name-input', { row: 0, col: 0 });
+  const nameBtnRef = useFocusItem('onb-name-btn', { row: 1, col: 0 }, () => void submitName());
+  // Step 2 focus (MDBList)
   const cidRef = useFocusItem('onb-cid', { row: 0, col: 0 });
   const connectRef = useFocusItem('onb-connect', { row: 1, col: 0 }, () => void connect());
   const keyInputRef = useFocusItem('onb-input', { row: 2, col: 0 });
   const keyBtnRef = useFocusItem('onb-btn', { row: 3, col: 0 }, submitKey);
   const mdbSkipRef = useFocusItem('onb-mdb-skip', { row: 4, col: 0 }, () => setStep('tmdb'));
-  // Step 2 focus
+  // Step 3 focus (TMDB)
   const tmdbInputRef = useFocusItem('onb-tmdb-input', { row: 0, col: 0 });
   const tmdbBtnRef = useFocusItem('onb-tmdb-btn', { row: 1, col: 0 }, () => void validateTmdb());
   const tmdbSkipRef = useFocusItem('onb-tmdb-skip', { row: 2, col: 0 }, () => void finish());
+
+  if (step === 'name') {
+    return (
+      <main className="view onboarding" data-testid="onboarding">
+        <h1>Welcome to Fynix Stream</h1>
+        <p className="muted">
+          What should we call you? Each profile keeps its own MDBList sign-in, watchlist
+          and playback history — you can add more profiles later.
+        </p>
+        <input
+          ref={nameInputRef}
+          className="onb-input"
+          data-testid="onb-name-input"
+          type="text"
+          value={profileName}
+          placeholder="Your name"
+          maxLength={24}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setProfileName(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void submitName();
+            }
+          }}
+        />
+        <button
+          ref={nameBtnRef}
+          className="onb-btn"
+          data-testid="onb-name-btn"
+          onClick={() => void submitName()}
+          disabled={profileName.trim().length === 0}
+        >
+          Continue
+        </button>
+        <p className="muted">Step 1 of 3</p>
+        {!hasBackend() ? (
+          <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
+        ) : null}
+      </main>
+    );
+  }
 
   if (step === 'tmdb') {
     return (
@@ -176,7 +235,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {tmdbErr}
           </p>
         ) : null}
-        <p className="muted">Step 2 of 2 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
+        <p className="muted">Step 3 of 3 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
@@ -283,7 +342,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </>
       )}
       {error ? <p className="error" data-testid="onb-error">{error}</p> : null}
-      <p className="muted">Step 1 of 2</p>
+      <p className="muted">Step 2 of 3</p>
       {!hasBackend() ? (
         <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
       ) : null}

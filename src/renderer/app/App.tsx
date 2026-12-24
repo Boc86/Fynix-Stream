@@ -81,7 +81,7 @@ export default function App() {
   }
   if (keyReady === false && top.view !== 'profiles') {
     return (
-      <FocusProvider initial="onb-input">
+      <FocusProvider initial="onb-name-input">
         <Onboarding onDone={() => setKeyReady(true)} />
       </FocusProvider>
     );

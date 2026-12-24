@@ -45,6 +45,18 @@ function profileRow(id: string): ProfileInfo | null {
   return row ? { id: row.id, name: row.name, color: row.color, createdAt: row.created_at, lastUsedAt: row.last_used_at } : null;
 }
 
+/** Rename and/or recolor a profile. Returns the updated row, or null if the id is unknown. */
+export function updateProfile(id: string, patch: { name?: string; color?: string }): ProfileInfo | null {
+  const name = patch.name?.trim() || null;
+  const color = patch.color?.trim() || null;
+  if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error('invalid color');
+  if (!name && !color) return profileRow(id);
+  requireIndex()
+    .prepare('UPDATE profiles SET name = COALESCE(?, name), color = COALESCE(?, color) WHERE id = ?')
+    .run(name, color, id);
+  return profileRow(id);
+}
+
 /** Open (and lazily schema-init) a profile's own DB. */
 function pdb(id: string): DatabaseSync {
   if (!ID_RE.test(id)) throw new Error(`invalid profile id: ${id}`);
