@@ -12,6 +12,7 @@ import {
   mdblistScrobble,
   mdblistSearch,
   mdblistUpNext,
+  mdblistWatchedEpisodes,
   setMdblistKey,
 } from './services/mdblist';
 import {
@@ -45,7 +46,7 @@ import {
   nextInGroup,
 } from './services/iptv/catalog';
 import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
-import { streamUrl } from './services/iptv/proxy';
+import { probeStreams, streamUrl } from './services/iptv/proxy';
 import {
   epgGuide,
   epgNowNext,
@@ -74,6 +75,16 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('iptv:streamUrl', (_e, id: number, url: string) =>
     streamUrl(Number(id) || 0, String(url ?? '')),
   );
+  ipcMain.handle('iptv:probe', (_e, items: unknown) =>
+    probeStreams(Array.isArray(items) ? (items as Array<{ id: number; url: string }>).slice(0, 60) : []),
+  );
+  ipcMain.handle('mdblist:watchedEpisodes', async () => {
+    try {
+      return await mdblistWatchedEpisodes();
+    } catch {
+      return []; // not connected / budget / offline — renderer falls back to local-only badges
+    }
+  });
   ipcMain.handle(
     'watched:set',
     (_e, tmdbId: number, season: number, episode: number, watched: boolean) => {

@@ -17,6 +17,11 @@ export const DEFAULT_PLAYLISTS = [
   'Roku-All.m3u',
 ];
 
+// Fynix-Hub-parity panel sources: a txt list of M3U panel URLs (get.php?...)
+// that expand into per-hostname playlists. Shared reseller panels rotate and
+// rate-limit; failures are tolerated per-panel and old channels are kept.
+export const PANEL_SOURCE_LIST = 'http://magnetic.website/MAD_TITAN_SPORTS/Keep_m3u_json/zone1.txt';
+
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 90_000; // combined list is several MB
@@ -38,12 +43,11 @@ let bootTimer: ReturnType<typeof setTimeout> | null = null;
 
 type Fetched = { text: string | null; etag: string | null; lastModified: string | null };
 
-async function fetchPlaylist(file: string, force = false): Promise<Fetched> {
-  const url = ZILLA_BASE + file;
+async function fetchAbsolute(url: string, metaKey: string, force = false): Promise<Fetched> {
   const headers: Record<string, string> = { 'user-agent': UA };
   // force (empty catalog) → ignore cached ETags so unchanged playlists still
   // re-deliver their channels
-  const cached = force ? null : getMeta(`playlist:${file}`);
+  const cached = force ? null : getMeta(metaKey);
   if (cached) {
     try {
       const j = JSON.parse(cached) as { etag?: string | null; lastModified?: string | null };
@@ -62,6 +66,10 @@ async function fetchPlaylist(file: string, force = false): Promise<Fetched> {
     etag: res.headers.get('etag'),
     lastModified: res.headers.get('last-modified'),
   };
+}
+
+async function fetchPlaylist(file: string, force = false): Promise<Fetched> {
+  return fetchAbsolute(ZILLA_BASE + file, `playlist:${file}`, force);
 }
 
 export async function refreshPlaylists(
@@ -101,6 +109,53 @@ export async function refreshPlaylists(
         // one broken playlist must not kill the refresh
         send({ phase: 'error', playlist: file, message: String((e as Error)?.message ?? e) });
       }
+    }
+    // Panel sources (Fynix Hub parity): expand the source-list txt into
+    // per-panel M3U fetches. One dead/rate-limited panel never kills the rest,
+    // and a failed panel is NOT swept, so its existing channels stay alive.
+    try {
+      send({
+        phase: 'downloading',
+        playlist: 'panel-sources',
+        index: DEFAULT_PLAYLISTS.length + 1,
+        total: DEFAULT_PLAYLISTS.length + 1,
+      });
+      const { text: listText } = await fetchAbsolute(PANEL_SOURCE_LIST, 'playlist:panel-sources', force);
+      if (listText) {
+        const panelUrls = [
+          ...new Set(
+            listText
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l && !l.startsWith('#')),
+          ),
+        ];
+        for (const pu of panelUrls) {
+          let label = pu;
+          try {
+            label = new URL(pu).hostname;
+          } catch {
+            /* keep raw string */
+          }
+          const playlistKey = `panel:${label}`;
+          try {
+            const { text, etag, lastModified } = await fetchAbsolute(pu, `playlist:${pu}`, force);
+            setMeta(`playlist:${pu}`, JSON.stringify({ etag, lastModified }));
+            if (text === null) continue; // 304 — unchanged: no re-upsert, no sweep
+            if (!text.includes('#EXTINF')) continue; // not an M3U — skip
+            const parsed = parseM3u(text);
+            upsertChannels(playlistKey, parsed, startedAt);
+            swept.push(playlistKey);
+            channels += parsed.length;
+            playlistsDone++;
+            send({ phase: 'parsing', playlist: playlistKey, channels });
+          } catch (e) {
+            send({ phase: 'error', playlist: playlistKey, message: String((e as Error)?.message ?? e) });
+          }
+        }
+      }
+    } catch (e) {
+      send({ phase: 'error', playlist: 'panel-sources', message: String((e as Error)?.message ?? e) });
     }
     // Sweep only playlists that were actually re-downloaded and parsed. A 304
     // means "unchanged" — sweeping after one would mark the entire unchanged

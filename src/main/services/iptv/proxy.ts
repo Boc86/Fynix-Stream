@@ -101,6 +101,51 @@ export function stopStreamProxy(): void {
   port = 0;
 }
 
+// ── offline detection ────────────────────────────────────────────────
+// Probe whether a channel's manifest actually resolves; results cached for
+// PROBE_TTL so re-scrolling/re-opening is free. LiveTV uses this to dim and
+// badge offline channels before the user clicks them.
+const probeCache = new Map<string, { alive: boolean; ts: number }>();
+const PROBE_TTL = 6 * 3600_000;
+
+export async function probeStreams(
+  items: Array<{ id: number; url: string }>,
+): Promise<{ alive: number[]; dead: number[] }> {
+  const now = Date.now();
+  const alive: number[] = [];
+  const dead: number[] = [];
+  const queue = items.slice(0, 60);
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const it = queue.shift();
+      if (!it) return;
+      const hit = probeCache.get(it.url);
+      if (hit && now - hit.ts < PROBE_TTL) {
+        (hit.alive ? alive : dead).push(it.id);
+        continue;
+      }
+      let ok = false;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const res = await fetch(streamUrl(it.id, it.url), { signal: ctrl.signal });
+        const ct = res.headers.get('content-type') ?? '';
+        const head = (await res.text()).slice(0, 64);
+        ok =
+          res.ok &&
+          (head.trimStart().startsWith('#EXTM3U') || /mpegurl|mp2t|video|octet-stream/i.test(ct));
+        clearTimeout(timer);
+      } catch {
+        ok = false;
+      }
+      probeCache.set(it.url, { alive: ok, ts: now });
+      (ok ? alive : dead).push(it.id);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return { alive, dead };
+}
+
 async function handle(
   id: number,
   target: string,

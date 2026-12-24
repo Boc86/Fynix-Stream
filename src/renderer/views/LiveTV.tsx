@@ -12,6 +12,7 @@ import {
   iptvNeighbor,
   iptvStatus,
   iptvStreamUrl,
+  iptvProbe,
   iptvToggleFavorite,
   type EpgNowNext,
   type EpgProgramme,
@@ -270,6 +271,21 @@ export function LiveTV() {
       if (isHls && Hls.isSupported()) {
         const hls = new Hls({ lowLatencyMode: true, enableWorker: true });
         hlsRef.current = hls;
+        // Hub parity (HlsStartFix): force startLoad(0) on the FIRST manifest
+        // load — some panel streams otherwise sit at startLoad(-1) and never
+        // begin buffering. Only the initial load; re-loads (discontinuity
+        // recovery) must not rewind live playback.
+        let manifestCount = 0;
+        hls.on(Hls.Events.MANIFEST_LOADED, () => {
+          manifestCount += 1;
+          if (manifestCount === 1) {
+            try {
+              hls.startLoad(0);
+            } catch {
+              /* engine busy — ignore */
+            }
+          }
+        });
         hls.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Stream error — retrying…');
@@ -407,6 +423,29 @@ export function LiveTV() {
   const end = Math.min(channels.length, start + Math.ceil(viewH / ROW_H) + 10);
   const visible = channels.slice(start, end);
 
+  // Offline detection: probe the visible window (main-side cache, 6 h TTL) so
+  // dead streams are dimmed + badged before the user clicks them.
+  const [deadSet, setDeadSet] = useState<Set<number>>(() => new Set());
+  const probeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!channels.length || end <= start) return;
+    if (probeTimer.current) clearTimeout(probeTimer.current);
+    probeTimer.current = setTimeout(() => {
+      const items = channels.slice(start, end).map((c) => ({ id: c.id, url: c.url }));
+      void iptvProbe(items).then((r) => {
+        setDeadSet((prev) => {
+          const next = new Set(prev);
+          for (const id of r.dead) next.add(id);
+          for (const id of r.alive) next.delete(id);
+          return next;
+        });
+      });
+    }, 700);
+    return () => {
+      if (probeTimer.current) clearTimeout(probeTimer.current);
+    };
+  }, [channels, start, end]);
+
   return (
     <main className="view livetv" data-testid="livetv">
       <aside className="livetv-groups" aria-label="Channel groups">
@@ -499,7 +538,7 @@ export function LiveTV() {
                 return (
                   <div
                     key={ch.id}
-                    className="ch-row"
+                    className={`ch-row${deadSet.has(ch.id) ? ' ch-dead' : ''}`}
                     data-cursor={idx === cursor ? 'true' : undefined}
                     data-testid={`ch-${ch.id}`}
                     style={{ height: ROW_H }}
@@ -522,6 +561,11 @@ export function LiveTV() {
                         <span className="ch-next">Up next · {nextProg.title}</span>
                       ) : null}
                     </span>
+                    {deadSet.has(ch.id) ? (
+                      <span className="ch-offline" title="Stream appears to be offline">
+                        offline
+                      </span>
+                    ) : null}
                     <button
                       className={`ch-fav${favs.has(ch.id) ? ' on' : ''}`}
                       aria-label={favs.has(ch.id) ? 'Remove favorite' : 'Add favorite'}
@@ -548,7 +592,9 @@ export function LiveTV() {
           {liveError ? (
             <div className="live-error" data-testid="live-error">
               <div className="live-error-title">{live.name}</div>
-              <div className="live-error-msg">{liveError} — this channel's stream is not responding.</div>
+              <div className="live-error-msg">
+                This stream is not responding — it may be offline, expired, or geo-blocked.
+              </div>
               <div className="live-error-actions">
                 <button
                   className="btn primary"

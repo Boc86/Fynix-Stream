@@ -485,3 +485,44 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
   }
   return rows;
 }
+
+// ── MDBList watched episodes (Hub parity: /sync/watched) ───────────────
+// Episode-level watched state from the user's MDBList account. Read from BOTH
+// the flat top-level `episodes` array and the nested `shows[].seasons[]
+// .episodes[]` arrays — some accounts/responses only populate one of them.
+
+export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
+
+export async function mdblistWatchedEpisodes(): Promise<MdbWatchedEpisode[]> {
+  const { data } = await cachedStale('watched-episodes', 15 * 60_000, () =>
+    mdblistApi<{
+      episodes?: Array<{ episode?: { season?: number; number?: number; show?: { ids?: { tmdb?: number } } } }>;
+      shows?: Array<{
+        show?: { ids?: { tmdb?: number } };
+        seasons?: Array<{ number?: number; episodes?: Array<{ number?: number }> }>;
+      }>;
+    }>('/sync/watched?limit=1000'),
+  );
+  const out: MdbWatchedEpisode[] = [];
+  const seen = new Set<string>();
+  const add = (tmdbId: number | undefined, season: number | undefined, num: number | undefined): void => {
+    if (!tmdbId || season == null || num == null || num <= 0) return;
+    const k = `${tmdbId}:${season}:${num}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ tmdbId, season, episode: num });
+  };
+  for (const e of data?.episodes || []) {
+    add(e.episode?.show?.ids?.tmdb, e.episode?.season, e.episode?.number);
+  }
+  for (const s of data?.shows || []) {
+    const showId = s.show?.ids?.tmdb;
+    if (showId == null) continue;
+    for (const season of s.seasons || []) {
+      const seasonNum = season.number;
+      if (seasonNum == null || seasonNum === 0) continue;
+      for (const ep of season.episodes || []) add(showId, seasonNum, ep.number);
+    }
+  }
+  return out;
+}

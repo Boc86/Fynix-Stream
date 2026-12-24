@@ -103,6 +103,12 @@ export interface WatchedEpisode {
   episode: number;
 }
 export const iptvStreamUrl = (id: number, url: string) => call<string>('iptv:streamUrl', url, id, url);
+export const iptvProbe = (items: Array<{ id: number; url: string }>) =>
+  call<{ alive: number[]; dead: number[] }>('iptv:probe', { alive: [], dead: [] }, items);
+
+export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
+export const mdblistWatchedEpisodes = () =>
+  call<MdbWatchedEpisode[]>('mdblist:watchedEpisodes', []);
 export const watchedEpisodes = (tmdbId: number) => call<WatchedEpisode[]>('watched:list', [], tmdbId);
 export const setWatched = (tmdbId: number, season: number, episode: number, watched: boolean) =>
   call<void>('watched:set', undefined, tmdbId, season, episode, watched);

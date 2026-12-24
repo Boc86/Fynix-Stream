@@ -966,6 +966,20 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ch-row.ch-dead {
+  opacity: 0.45;
+}
+.ch-offline {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  padding: 1px 5px;
+  flex: none;
+  align-self: center;
+}
 .live-error {
   position: absolute;
   inset: 0;

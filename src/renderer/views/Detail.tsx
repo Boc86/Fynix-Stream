@@ -12,6 +12,7 @@ import {
   tmdbSeason,
   tmdbSeasons,
   watchedEpisodes,
+  mdblistWatchedEpisodes,
   type EpisodeInfo,
   type SeasonInfo,
 } from '@/lib/api';
@@ -139,12 +140,19 @@ export function Detail() {
     };
   }, [isTv, tmdbId, season]);
 
-  // watched episodes (badges) — refetch when Detail becomes top again (player closed)
+  // watched episodes (badges) — local watch marks UNION MDBList watched
+  // episodes (sync/watched); refetch when Detail becomes top again
   useEffect(() => {
     if (!tmdbId) return;
     let live = true;
-    void watchedEpisodes(tmdbId).then((rows) => {
-      if (live) setWatched(new Set(rows.map((r) => `${r.season}-${r.episode}`)));
+    void Promise.all([
+      watchedEpisodes(tmdbId),
+      mdblistWatchedEpisodes().catch(() => []),
+    ]).then(([rows, mdb]) => {
+      if (!live) return;
+      const next = new Set(rows.map((r) => `${r.season}-${r.episode}`));
+      for (const m of mdb) if (m.tmdbId === tmdbId) next.add(`${m.season}-${m.episode}`);
+      setWatched(next);
     });
     return () => {
       live = false;
