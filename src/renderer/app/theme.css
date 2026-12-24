@@ -70,20 +70,26 @@ html {
 }
 body {
   margin: 0;
-  /* Ambient depth instead of flat black: faint indigo wash up top (where the
-     hero glow lives), warm gold + violet corner glows. Fixed attachment keeps
-     the glows anchored to the viewport as rails scroll over them. */
-  background:
-    radial-gradient(110rem 55rem at 50% -12%, rgba(70, 90, 160, 0.11), transparent 62%),
-    radial-gradient(85rem 50rem at 6% 108%, rgba(232, 179, 57, 0.055), transparent 55%),
-    radial-gradient(75rem 48rem at 102% 88%, rgba(128, 70, 160, 0.06), transparent 58%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+/* Ambient depth layer — fixed to the VIEWPORT so the glows stay behind every
+   rail at any scroll position. (A body background propagates to the canvas and
+   anchors to the document, tinting only the top of the page.) */
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(110rem 55rem at 50% -12%, rgba(70, 90, 160, 0.11), transparent 62%),
+    radial-gradient(85rem 50rem at 6% 108%, rgba(232, 179, 57, 0.055), transparent 55%),
+    radial-gradient(75rem 48rem at 102% 88%, rgba(128, 70, 160, 0.06), transparent 58%);
 }
 /* Film grain: a barely-there noise texture over the whole app — kills the
    "flat black" feel and reads as cinema. Pointer-transparent; sits above
@@ -547,6 +553,9 @@ kbd {
 /* ── 6. cards ── */
 .card {
   position: relative;
+  /* scrollIntoView breathing room: clear the floating nav on top, soft edges
+     so a focused card never sits flush against a viewport edge */
+  scroll-margin: 5.5rem 0.75rem 1.75rem 0.75rem;
   width: var(--card-w);
   height: var(--card-h);
   flex: 0 0 auto;
@@ -683,6 +692,12 @@ kbd {
   background:
     linear-gradient(90deg, rgba(10, 10, 15, 0.95) 0%, rgba(10, 10, 15, 0.6) 50%, rgba(10, 10, 15, 0.15) 100%),
     linear-gradient(0deg, var(--bg) 1%, transparent 45%);
+}
+/* Focusing the hero button pulls the WHOLE hero into view: the enlarged
+   scroll box (26rem above the button) reaches past the hero's top edge, so
+   navigating up from the rails always ends with the hero fully visible. */
+[data-testid='hero-info'] {
+  scroll-margin-top: 26rem;
 }
 .hero-info {
   position: relative;

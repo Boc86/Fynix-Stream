@@ -21,13 +21,25 @@ class Registry {
   register(id: string, el: HTMLElement, pos: Pos, onActivate?: () => void) {
     this.items.set(id, { el, pos });
     if (onActivate) this.actions.set(id, onActivate);
-    // TV apps never start with nothing focused: the first content item of a
-    // freshly mounted view takes focus. (Before this, the first arrow press
-    // landed on whichever item happened to register first — often a nav tab —
-    // which read as "selection jumping around".) Negative rows are overlay
-    // rows (season chips etc.) and never auto-focus.
-    if (this.focused === null && pos.row >= 0) this.focus(id);
+    // TV apps never start with nothing focused: once a freshly mounted view's
+    // registrations settle, focus its TOP-LEFT content item. Deferred through a
+    // microtask because registration order is NOT guaranteed to match DOM
+    // order — focusing "whatever registered first" could land on a bottom rail
+    // (the old "selection jumps around" bug). Negative rows are overlay rows
+    // (season chips etc.) and never auto-focus.
+    if (this.focused === null && pos.row >= 0) this.scheduleInitialFocus();
   }
+
+  private initialFocusQueued = false;
+  private scheduleInitialFocus() {
+    if (this.initialFocusQueued) return;
+    this.initialFocusQueued = true;
+    queueMicrotask(() => {
+      this.initialFocusQueued = false;
+      if (this.focused === null) this.focusFirstContent();
+    });
+  }
+
   unregister(id: string) {
     this.items.delete(id);
     this.actions.delete(id);
@@ -59,9 +71,10 @@ class Registry {
     this.focused = id;
     const el = this.items.get(id)!.el;
     el.focus({ preventScroll: true });
-    // jsdom has no scrollIntoView — guard for tests
+    // jsdom has no scrollIntoView — guard for tests. Smooth + scroll-margins
+    // (CSS) make vertical navigation glide and keep rows clear of the nav.
     if (typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
   }
 
