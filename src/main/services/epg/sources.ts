@@ -65,7 +65,7 @@ export type DownloadResult = {
   lastModified?: string;
 };
 
-const MAX_BYTES = 150 * 1024 * 1024; // refuse anything absurd
+const MAX_BYTES = 400 * 1024 * 1024; // refuse anything absurd (open-epg US feed is ~336 MB)
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
