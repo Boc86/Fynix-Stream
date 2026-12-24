@@ -70,12 +70,32 @@ html {
 }
 body {
   margin: 0;
-  background: var(--bg);
+  /* Ambient depth instead of flat black: faint indigo wash up top (where the
+     hero glow lives), warm gold + violet corner glows. Fixed attachment keeps
+     the glows anchored to the viewport as rails scroll over them. */
+  background:
+    radial-gradient(110rem 55rem at 50% -12%, rgba(70, 90, 160, 0.11), transparent 62%),
+    radial-gradient(85rem 50rem at 6% 108%, rgba(232, 179, 57, 0.055), transparent 55%),
+    radial-gradient(75rem 48rem at 102% 88%, rgba(128, 70, 160, 0.06), transparent 58%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-body);
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+/* Film grain: a barely-there noise texture over the whole app — kills the
+   "flat black" feel and reads as cinema. Pointer-transparent; sits above
+   everything (filmic over the player too). */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 h1,
 h2,
@@ -1111,6 +1131,19 @@ kbd {
   background: none;
   /* frameless window: the empty navbar areas are the drag region */
   -webkit-app-region: drag;
+}
+/* Soft top scrim — the nav stays a floating transparent bar (no hard edge),
+   but rails scrolling underneath fade out instead of colliding with the brand. */
+.navbar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: -2.75rem;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(7, 7, 11, 0.75) 0%, rgba(7, 7, 11, 0.4) 55%, transparent 100%);
 }
 .nav-pill,
 .navbar-profile {
