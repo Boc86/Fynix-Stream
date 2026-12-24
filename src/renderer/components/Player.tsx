@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { useRouter } from '@/app/router';
-import { scrobble, setResumePoint } from '@/lib/api';
+import { resolveSources, scrobble, setResumePoint } from '@/lib/api';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
 import type { StreamSource } from '@shared/types';
@@ -15,6 +15,8 @@ export interface PlayerParams {
   season?: number;
   episode?: number;
   startSec?: number;
+  /** Present when Detail couldn't pre-warm anything: the Player resolves itself. */
+  resolve?: { mediaType: 'movie' | 'tv'; tmdbId: number; season?: number; episode?: number };
 }
 
 const resumeKey = (p: PlayerParams) =>
@@ -24,10 +26,16 @@ function isHlsUrl(url: string): boolean {
   return /\.m3u8($|\?)/i.test(url) || url.includes('/m3u8');
 }
 
+/** No first frame within this window → the source is dead weight; skip it. */
+const STALL_MS = 15_000;
+
 /**
  * Fullscreen player: hls.js for .m3u8 (native src otherwise), auto-hiding
- * controls, remote/keyboard keys, source failover on fatal errors, resume
- * point persisted (localStorage every 5 s + MDBList scrobble on pause/exit).
+ * controls, source failover on fatal errors AND stalls (watchdog — dead streams
+ * often never fire an error event, they just hang black), self-resolve when
+ * opened without sources, resume point persisted (localStorage every 5 s +
+ * MDBList scrobble on pause/exit). A center status pill is shown until the
+ * first frame renders — never a silent black screen.
  */
 export function Player() {
   const top = useRouter((s) => s.stack[s.stack.length - 1]);
@@ -41,9 +49,14 @@ export function Player() {
   const lastScrobbleAt = useRef(0);
   const appliedStart = useRef(false);
   const overlayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startedRef = useRef(false);
 
+  const [sources, setSources] = useState<StreamSource[]>(params?.sources ?? []);
   const [idx, setIdx] = useState(params?.index ?? 0);
   const [playing, setPlaying] = useState(false);
+  const [started, setStarted] = useState(false); // first frame rendered for current source
+  const [resolving, setResolving] = useState((params?.sources?.length ?? 0) === 0 && !!params?.resolve);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [overlay, setOverlay] = useState(true);
@@ -51,12 +64,14 @@ export function Player() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const sources = params?.sources ?? [];
   const current = sources[idx];
 
   useEffect(() => {
     idxRef.current = idx;
   }, [idx]);
+  useEffect(() => {
+    startedRef.current = started;
+  }, [started]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -79,7 +94,7 @@ export function Player() {
         resumeKey(params),
         JSON.stringify({ positionSec: Math.floor(v.currentTime), pct: progressPct(), ts: Date.now() }),
       );
-      // profiles DB (plan 1.7) is the primary resume store; localStorage is the fallback
+      // profiles DB is the primary resume store; localStorage is the fallback
       void setResumePoint({
         tmdbId: params.tmdbId,
         mediaType: params.mediaType,
@@ -93,21 +108,58 @@ export function Player() {
     }
   }, [params, progressPct]);
 
+  // Self-resolve when opened without sources (Play pressed before the Detail
+  // pre-warm finished). Progressive results append; the load effect reacts.
+  useEffect(() => {
+    if (!params?.resolve || (params.sources?.length ?? 0) > 0) return;
+    let cancelled = false;
+    const r = params.resolve;
+    resolveSources(
+      {
+        mediaType: r.mediaType,
+        tmdbId: r.tmdbId,
+        ...(r.season != null ? { season: r.season, episode: r.episode } : {}),
+      },
+      (s) => {
+        if (cancelled) return;
+        setSources((prev) => (prev.some((x) => x.url === s.url) ? prev : [...prev, s]));
+      },
+    )
+      .then(() => {
+        if (!cancelled) setResolving(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolving(false);
+          setToast('Could not resolve sources — is the backend running?');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const failover = useCallback(() => {
     const next = idxRef.current + 1;
     if (next < sources.length) {
       setIdx(next);
       showToast(`Switched to ${sources[next].label}`);
     } else {
-      showToast('No more sources — going back');
-      setTimeout(() => pop(), 1200);
+      showToast(sources.length ? 'No playable sources' : 'No sources found');
+      setTimeout(() => pop(), 1600);
     }
   }, [sources, showToast, pop]);
+  const failoverRef = useRef(failover);
+  useEffect(() => {
+    failoverRef.current = failover;
+  }, [failover]);
 
-  // (re)load the current source whenever idx changes
+  // (re)load the current source whenever it changes (idx switch, or the first
+  // source arriving via resolve). Appends beyond idx don't retrigger.
   useEffect(() => {
     const video = videoRef.current;
-    const src = sources[idx];
+    const src = current;
     if (!video || !src || !params) return;
     if (hlsRef.current) {
       hlsRef.current.destroy();
@@ -116,9 +168,16 @@ export function Player() {
     video.removeAttribute('src');
     video.load();
     appliedStart.current = false;
+    setStarted(false);
+    startedRef.current = false;
 
     const tryPlay = () => {
-      video.play().catch(() => {});
+      video.play().catch(() => {
+        // Autoplay blocked → retry muted (generally allowed). Overlay stays up
+        // until the first frame, and any keypress unmutes.
+        video.muted = true;
+        video.play().catch(() => setOverlay(true));
+      });
     };
     if (isHlsUrl(src.url) && Hls.isSupported()) {
       const hls = new Hls({ lowLatencyMode: false, enableWorker: true });
@@ -127,14 +186,25 @@ export function Player() {
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, tryPlay);
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) failover();
+        if (data.fatal) failoverRef.current();
       });
     } else {
       video.src = src.url;
       tryPlay();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idx]);
+  }, [current]);
+
+  // Stall watchdog: no first frame within STALL_MS → next source. Dead streams
+  // frequently never fire an error event; without this they hang black forever.
+  useEffect(() => {
+    if (started || !current || resolving) return;
+    if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    watchdogRef.current = setTimeout(() => failoverRef.current(), STALL_MS);
+    return () => {
+      if (watchdogRef.current) clearTimeout(watchdogRef.current);
+    };
+  }, [started, current, resolving]);
 
   // video element events
   useEffect(() => {
@@ -145,6 +215,10 @@ export function Player() {
       if (Number.isFinite(video.duration)) setDuration(video.duration);
     };
     const onPlay = () => setPlaying(true);
+    const onPlaying = () => {
+      setPlaying(true);
+      setStarted(true);
+    };
     const onPause = () => {
       setPlaying(false);
       saveResumeLocal();
@@ -165,15 +239,17 @@ export function Player() {
         video.currentTime = params.startSec;
       }
     };
-    const onErr = () => failover();
+    const onErr = () => failoverRef.current();
     video.addEventListener('timeupdate', onTime);
     video.addEventListener('play', onPlay);
+    video.addEventListener('playing', onPlaying);
     video.addEventListener('pause', onPause);
     video.addEventListener('loadedmetadata', onLoaded);
     video.addEventListener('error', onErr);
     return () => {
       video.removeEventListener('timeupdate', onTime);
       video.removeEventListener('play', onPlay);
+      video.removeEventListener('playing', onPlaying);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('loadedmetadata', onLoaded);
       video.removeEventListener('error', onErr);
@@ -187,7 +263,7 @@ export function Player() {
     const startTimer = setInterval(() => {
       const v = videoRef.current;
       if (!v || v.paused || !scrobbledStart.current) return;
-      saveResumeLocal(); // localStorage mirror every 5 s (profiles:setResume lands with 1.7)
+      saveResumeLocal(); // localStorage mirror every 5 s
       if (Date.now() - lastScrobbleAt.current > 30_000) {
         lastScrobbleAt.current = Date.now();
         void scrobble('pause', {
@@ -212,6 +288,7 @@ export function Player() {
       }
       if (toastTimer.current) clearTimeout(toastTimer.current);
       if (overlayTimer.current) clearTimeout(overlayTimer.current);
+      if (watchdogRef.current) clearTimeout(watchdogRef.current);
       if (!params) return;
       saveResumeLocal();
       const v = videoRef.current;
@@ -232,12 +309,16 @@ export function Player() {
   const showOverlay = useCallback(() => {
     setOverlay(true);
     if (overlayTimer.current) clearTimeout(overlayTimer.current);
-    overlayTimer.current = setTimeout(() => setOverlay(false), 4000);
+    overlayTimer.current = setTimeout(() => {
+      // keep controls visible while nothing is actually playing
+      if (startedRef.current && !videoRef.current?.muted) setOverlay(false);
+    }, 4000);
   }, []);
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
+    if (v.muted) v.muted = false;
     if (v.paused) {
       if (!scrobbledStart.current && params) {
         scrobbledStart.current = true;
@@ -281,6 +362,7 @@ export function Player() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const v = videoRef.current;
+      if (v?.muted) v.muted = false; // any keypress counts as a user gesture
       switch (e.key) {
         case ' ':
         case 'MediaPlayPause':
@@ -334,6 +416,15 @@ export function Player() {
   return (
     <div className="player" data-testid="player">
       <video ref={videoRef} className="player-video" playsInline autoPlay />
+      {!started && !sourceListOpen ? (
+        <div className="player-status" data-testid="player-status">
+          {resolving
+            ? 'Finding sources…'
+            : sources.length === 0
+              ? 'No sources found — press Back'
+              : 'Loading…'}
+        </div>
+      ) : null}
       <div className={`player-overlay${overlay ? '' : ' hidden'}`} data-testid="player-overlay">
         <div className="player-top">
           <span className="player-title">

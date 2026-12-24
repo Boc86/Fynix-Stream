@@ -6,7 +6,6 @@ import {
   epgNowNext,
   getSetting,
   iptvChannels,
-  iptvChannel,
   iptvFavorites,
   iptvGroups,
   iptvLastChannel,
@@ -186,19 +185,8 @@ export function LiveTV() {
     return () => clearTimeout(t);
   }, [group, filter, favoritesOnly, load]);
 
-  // resume last-watched channel on view open (per profile)
-  const resumedRef = useRef(false);
-  useEffect(() => {
-    if (resumedRef.current) return;
-    resumedRef.current = true;
-    void (async () => {
-      const lastId = await iptvLastChannel();
-      if (lastId == null) return;
-      const ch = await iptvChannel(lastId);
-      if (ch) play(ch);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // (no auto-resume: opening Live TV shows the channel list; the user picks
+  // what to watch. Last-watched is still persisted per profile on play.)
 
   // ── live player ──
   const showToast = useCallback((msg: string) => {

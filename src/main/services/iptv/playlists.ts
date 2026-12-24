@@ -69,6 +69,7 @@ export async function refreshPlaylists(
   refreshing = true;
   const startedAt = Date.now();
   let playlistsDone = 0;
+  const fetched: string[] = [];
   let channels = 0;
   try {
     send({ phase: 'downloading', index: 0, total: DEFAULT_PLAYLISTS.length });
@@ -79,6 +80,7 @@ export async function refreshPlaylists(
         const { text, etag, lastModified } = await fetchPlaylist(file);
         setMeta(`playlist:${file}`, JSON.stringify({ etag, lastModified }));
         playlistsDone++;
+        fetched.push(file);
         if (text === null) continue; // 304 — unchanged, skip parse
         send({ phase: 'parsing', playlist: file, index: i + 1, total: DEFAULT_PLAYLISTS.length });
         const parsed = parseM3u(text);
@@ -96,7 +98,10 @@ export async function refreshPlaylists(
         send({ phase: 'error', playlist: file, message: String((e as Error)?.message ?? e) });
       }
     }
-    markStaleDead(DEFAULT_PLAYLISTS, startedAt);
+    // Only sweep stale channels for playlists we actually reached: when every
+    // fetch failed (offline / rate-limited) the existing catalog stays alive
+    // instead of Live TV suddenly showing nothing.
+    if (fetched.length) markStaleDead(fetched, startedAt);
     setMeta('lastRefresh', String(Date.now()));
     send({ phase: 'done', channels, playlists: playlistsDone });
     return { playlists: playlistsDone, channels };

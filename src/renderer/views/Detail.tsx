@@ -2,11 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { useRouter } from '@/app/router';
 import { useFocusItem } from '@/lib/focus';
-import { resolveSources, profileResumePoints, resumePoints, scrobble, titleDetail, tmdbDetail } from '@/lib/api';
+import {
+  profileResumePoints,
+  resolveSources,
+  resumePoints,
+  scrobble,
+  titleDetail,
+  tmdbDetail,
+} from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { pickBest } from '@/lib/failover';
 import { fmtTime } from '@/lib/time';
-import { Toast } from '@/components/Toast';
 import type { MdbDetail, ResumePoint, StreamSource } from '@shared/types';
 
 export interface DetailParams {
@@ -19,9 +25,11 @@ export interface DetailParams {
 }
 
 /**
- * Detail: hero (backdrop w/ poster fallback), metadata, TV season/episode steppers,
- * progressive source list (vyla:resolve events), Play / Resume actions.
- * Auto-play picks the best source 8 s after resolution starts unless the user picks.
+ * Detail: hero (backdrop w/ poster fallback), metadata, TV season/episode
+ * steppers, Play / Resume. Sources resolve silently in the background so
+ * pressing Play is instant; if none are ready yet, the Player resolves them
+ * itself (it shows "Finding sources…" until the first frame). Nothing on this
+ * page ever auto-starts playback — the user stays in control.
  */
 export function Detail() {
   const top = useRouter((s) => s.stack[s.stack.length - 1]);
@@ -29,21 +37,13 @@ export function Detail() {
   const push = useRouter((s) => s.push);
 
   const [detail, setDetail] = useState<MdbDetail | null>(null);
-  const [sources, setSources] = useState<StreamSource[]>([]);
-  const [resolving, setResolving] = useState(true);
   const [season, setSeason] = useState(params?.season ?? 1);
   const [episode, setEpisode] = useState(params?.episode ?? 1);
   const [resume, setResume] = useState<ResumePoint | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const epoch = useProfileStore((s) => s.epoch);
 
-  const userPicked = useRef(false);
-  const autoPlayed = useRef(false);
   const scrobbledStart = useRef(false);
   const sourcesRef = useRef<StreamSource[]>([]);
-  useEffect(() => {
-    sourcesRef.current = sources;
-  }, [sources]);
 
   const mediaType = params?.mediaType ?? 'movie';
   const tmdbId = params?.tmdbId ?? 0;
@@ -93,13 +93,13 @@ export function Detail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaType, tmdbId, isTv, season, episode, epoch]);
 
-  // progressive source resolution
+  // Background source pre-warm — no UI, no auto-play. Results feed Play/Resume
+  // so playback starts instantly; the Player re-resolves on its own if this is
+  // still empty when the user presses Play.
   useEffect(() => {
     if (!params) return;
     let cancelled = false;
-    setSources([]);
-    setResolving(true);
-    autoPlayed.current = false;
+    sourcesRef.current = [];
     const opts = {
       mediaType,
       tmdbId,
@@ -107,18 +107,12 @@ export function Detail() {
     };
     resolveSources(opts, (s) => {
       if (cancelled) return;
-      setSources((prev) => (prev.some((x) => x.url === s.url) ? prev : [...prev, s]));
-    })
-      .then((all) => {
-        if (cancelled) return;
-        setSources(all);
-        setResolving(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setResolving(false);
-        setToast('Could not resolve sources — is the backend running?');
-      });
+      if (!sourcesRef.current.some((x) => x.url === s.url)) {
+        sourcesRef.current = [...sourcesRef.current, s];
+      }
+    }).catch(() => {
+      /* Player surfaces resolve errors if Play is pressed with nothing ready */
+    });
     return () => {
       cancelled = true;
     };
@@ -126,9 +120,11 @@ export function Detail() {
   }, [resolveKey]);
 
   const startPlayback = useCallback(
-    (src: StreamSource, index: number, startSec?: number) => {
+    (startSec?: number) => {
       if (!params) return;
-      userPicked.current = true;
+      const list = sourcesRef.current;
+      const best = pickBest(list);
+      const index = best ? list.indexOf(best) : 0;
       if (!scrobbledStart.current) {
         scrobbledStart.current = true;
         const pct =
@@ -142,7 +138,7 @@ export function Detail() {
         });
       }
       push('player', {
-        sources,
+        sources: list,
         index,
         mediaType,
         tmdbId,
@@ -150,39 +146,18 @@ export function Detail() {
         season: isTv ? season : undefined,
         episode: isTv ? episode : undefined,
         startSec,
+        // lets the Player resolve for itself when `list` is still empty
+        resolve: { mediaType, tmdbId, ...(isTv ? { season, episode } : {}) },
       });
     },
-    [params, sources, mediaType, tmdbId, isTv, season, episode, detail, push, resume],
+    [params, mediaType, tmdbId, isTv, season, episode, detail, push, resume],
   );
 
-  // auto-play best source 8 s in, unless the user already picked
-  useEffect(() => {
-    if (!params) return;
-    const t = setTimeout(() => {
-      if (userPicked.current || autoPlayed.current) return;
-      const list = sourcesRef.current;
-      if (list.length === 0) return;
-      autoPlayed.current = true;
-      const best = pickBest(list) ?? list[0];
-      startPlayback(best, list.indexOf(best));
-    }, 8000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolveKey]);
-
-  const playBest = useCallback(() => {
-    const list = sourcesRef.current;
-    if (list.length === 0) return;
-    const best = pickBest(list) ?? list[0];
-    startPlayback(best, list.indexOf(best));
-  }, [startPlayback]);
-
-  const resumePlay = useCallback(() => {
-    const list = sourcesRef.current;
-    if (!resume || list.length === 0) return;
-    const best = pickBest(list) ?? list[0];
-    startPlayback(best, list.indexOf(best), resume.positionSec ?? undefined);
-  }, [resume, startPlayback]);
+  const playBest = useCallback(() => startPlayback(), [startPlayback]);
+  const resumePlay = useCallback(
+    () => startPlayback(resume?.positionSec ?? undefined),
+    [startPlayback, resume],
+  );
 
   const inputRef = useFocusItem('detail-play', { row: 0, col: 1 }, playBest);
   const resumeRef = useFocusItem('detail-resume', { row: 0, col: 0 }, resumePlay);
@@ -237,12 +212,11 @@ export function Detail() {
             ) : null}
             <button
               ref={inputRef}
-              className="btn"
+              className={`btn${resume ? '' : ' primary'}`}
               data-testid="detail-play"
               onClick={playBest}
-              disabled={sources.length === 0}
             >
-              {resolving && sources.length === 0 ? 'Finding sources…' : `Play (${sources.length})`}
+              Play
             </button>
           </div>
           {isTv ? (
@@ -267,35 +241,6 @@ export function Detail() {
           ) : null}
         </div>
       </div>
-      <section className="sources">
-        <div className="row-title">
-          Sources{resolving ? ' — finding…' : sources.length > 0 ? ` (${sources.length})` : ''}
-        </div>
-        <div className="source-list-v">
-          {sources.map((s, i) => (
-            <SourceItem key={s.url} source={s} row={10 + i} onPick={() => startPlayback(s, i)} />
-          ))}
-        </div>
-        {sources.length === 0 && !resolving ? <p className="muted pad">No sources found.</p> : null}
-      </section>
-      <Toast message={toast} />
     </main>
-  );
-}
-
-function SourceItem({
-  source,
-  row,
-  onPick,
-}: {
-  source: StreamSource;
-  row: number;
-  onPick: () => void;
-}) {
-  const ref = useFocusItem(`source-${row}`, { row, col: 0 }, onPick);
-  return (
-    <button ref={ref} className="source-item" data-testid={`source-${source.key}`} onClick={onPick}>
-      <span className="source-label">{source.label}</span>
-    </button>
   );
 }
