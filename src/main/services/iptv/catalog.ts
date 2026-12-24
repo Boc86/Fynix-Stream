@@ -264,6 +264,11 @@ export function listAllChannelKeys(): Array<{ id: number; name: string; tvgId: s
   return rows.map((r) => ({ id: r.id, name: r.name, tvgId: r.tvg_id, tvgName: r.tvg_name }));
 }
 
+export function allChannelUrls(): Set<string> {
+  const rows = ensure().prepare('SELECT url FROM channels').all() as Array<{ url: string }>;
+  return new Set(rows.map((r) => r.url));
+}
+
 export function channelCount(): number {
   const r = ensure().prepare('SELECT COUNT(*) AS c FROM channels WHERE dead = 0').get() as { c: number };
   return r.c;

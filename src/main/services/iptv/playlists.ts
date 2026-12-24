@@ -4,7 +4,7 @@
 // Runs in the background at startup + every 24h + manual "Refresh channels".
 
 import { parseM3u } from './m3u';
-import { channelCount, getMeta, markStaleDead, setMeta, upsertChannels } from './catalog';
+import { allChannelUrls, channelCount, getMeta, markStaleDead, setMeta, upsertChannels } from './catalog';
 
 export const ZILLA_BASE = 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/';
 export const DEFAULT_PLAYLISTS = [
@@ -122,6 +122,9 @@ export async function refreshPlaylists(
       });
       const { text: listText } = await fetchAbsolute(PANEL_SOURCE_LIST, 'playlist:panel-sources', force);
       if (listText) {
+        // URLs already in the catalog (Zilla + earlier panels) — resellers share
+        // identical content, so dedupe by URL across playlists.
+        const seenUrls = allChannelUrls();
         const panelUrls = [
           ...new Set(
             listText
@@ -143,7 +146,14 @@ export async function refreshPlaylists(
             setMeta(`playlist:${pu}`, JSON.stringify({ etag, lastModified }));
             if (text === null) continue; // 304 — unchanged: no re-upsert, no sweep
             if (!text.includes('#EXTINF')) continue; // not an M3U — skip
-            const parsed = parseM3u(text);
+            // m3u_plus panels ship VOD + series alongside live channels — Live
+            // TV only wants live. Dedupe by URL across panels as well.
+            const parsed = parseM3u(text).filter((c) => {
+              if (/\/(movie|series)\//i.test(c.url)) return false;
+              if (seenUrls.has(c.url)) return false;
+              seenUrls.add(c.url);
+              return true;
+            });
             upsertChannels(playlistKey, parsed, startedAt);
             swept.push(playlistKey);
             channels += parsed.length;
