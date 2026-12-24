@@ -29,6 +29,7 @@ import {
   onMdbOauthEvent,
   setSetting,
   tmdbStatus,
+  tmdbValidate,
   type EpgSourceStatus,
   type EpgStatus,
   type MdbDeviceLogin,
@@ -138,6 +139,10 @@ export function Settings() {
   const [capturing, setCapturing] = useState<ShortcutAction | null>(null);
   const [fanart, setFanart] = useState<{ hasKey: boolean } | null>(null);
   const [fanartInput, setFanartInput] = useState('');
+  const [fanartErr, setFanartErr] = useState<string | null>(null);
+  const [tmdbInput, setTmdbInput] = useState('');
+  const [tmdbErr, setTmdbErr] = useState<string | null>(null);
+  const [tmdbBusy, setTmdbBusy] = useState(false);
 
   // persisted shortcut bindings
   useEffect(() => {
@@ -172,6 +177,7 @@ export function Settings() {
       setAutoplay((await getSetting('autoplayNext')) === '1');
       setFanart(await fanartStatus());
       setFanartInput((await getSetting('fanartApiKey')) ?? '');
+      setTmdbInput((await getSetting('tmdbApiKey')) ?? '');
       try {
         const h = await getSetting('livetvHidden');
         const arr: unknown = h ? JSON.parse(h) : [];
@@ -281,8 +287,33 @@ export function Settings() {
   const saveFanartKey = async () => {
     const k = fanartInput.trim();
     if (!k) return;
-    await fanartSetKey(k);
-    setFanart({ hasKey: true });
+    try {
+      await fanartSetKey(k);
+      setFanart({ hasKey: true });
+      setFanartErr(null);
+    } catch (e) {
+      setFanartErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const saveTmdbKey = async () => {
+    const k = tmdbInput.trim();
+    if (!k || tmdbBusy) return;
+    setTmdbBusy(true);
+    setTmdbErr(null);
+    try {
+      const r = await tmdbValidate(k);
+      if (!r.valid) {
+        setTmdbErr(r.message || 'TMDB rejected this key — check themoviedb.org/settings/api');
+        setTmdbBusy(false);
+        return;
+      }
+      await setSetting('tmdbApiKey', k);
+      setTmdb({ hasKey: true });
+    } catch (e) {
+      setTmdbErr(e instanceof Error ? e.message : String(e));
+    }
+    setTmdbBusy(false);
   };
 
   const toggleAutoplay = async () => {
@@ -292,17 +323,19 @@ export function Settings() {
   };
 
   const srcCount = epg?.sources.length ?? 6;
-  const epgRow = 4 + Math.ceil(srcCount / 2);
+  const epgRow = 5 + Math.ceil(srcCount / 2);
   const shortcutRow = epgRow + 2; // after autoplay (epgRow + 1)
 
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
-  const iptvRef = useFocusItem('set-iptv-refresh', { row: 3, col: 0 }, () => void doRefreshIptv());
-  const manageRef = useFocusItem('set-manage-channels', { row: 3, col: 1 }, () => push('channels'));
+  const iptvRef = useFocusItem('set-iptv-refresh', { row: 4, col: 0 }, () => void doRefreshIptv());
+  const manageRef = useFocusItem('set-manage-channels', { row: 4, col: 1 }, () => push('channels'));
   const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
   const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
-  const fanartInputRef = useFocusItem('set-fanart-input', { row: 2, col: 0 });
-  const fanartSaveRef = useFocusItem('set-fanart-save', { row: 2, col: 1 }, () => void saveFanartKey());
+  const tmdbInputRef = useFocusItem('set-tmdb-input', { row: 2, col: 0 });
+  const tmdbSaveRef = useFocusItem('set-tmdb-save', { row: 2, col: 1 }, () => void saveTmdbKey());
+  const fanartInputRef = useFocusItem('set-fanart-input', { row: 3, col: 0 });
+  const fanartSaveRef = useFocusItem('set-fanart-save', { row: 3, col: 1 }, () => void saveFanartKey());
   const profilesRef = useFocusItem('set-profiles', { row: 1, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
@@ -379,8 +412,39 @@ export function Settings() {
         <section className="settings-section">
           <h2>TMDB</h2>
           <p className="muted" data-testid="set-tmdb-status">
-            {tmdb?.hasKey ? 'API key configured — fallback catalog active' : 'No API key — catalog fallback disabled'}
+            {tmdb?.hasKey ? 'API key configured — fallback catalog active' : 'No API key — catalog fallback disabled (themoviedb.org → Settings → API)'}
           </p>
+          <div className="btn-row">
+            <input
+              ref={tmdbInputRef}
+              className="picker-input"
+              data-testid="set-tmdb-input"
+              type="text"
+              value={tmdbInput}
+              placeholder="TMDB API key"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setTmdbInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void saveTmdbKey();
+                }
+              }}
+            />
+            <button
+              ref={tmdbSaveRef}
+              className="btn"
+              data-testid="set-tmdb-save"
+              disabled={tmdbInput.trim().length === 0 || tmdbBusy}
+              onClick={() => void saveTmdbKey()}
+            >
+              {tmdbBusy ? 'Checking…' : 'Save key'}
+            </button>
+          </div>
+          {tmdbErr ? (
+            <p className="muted settings-err" data-testid="set-tmdb-err">{tmdbErr}</p>
+          ) : null}
         </section>
 
         <section className="settings-section">
@@ -402,7 +466,6 @@ export function Settings() {
               spellCheck={false}
               onChange={(e) => setFanartInput(e.target.value)}
               onKeyDown={(e) => {
-                e.stopPropagation();
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   void saveFanartKey();
@@ -419,6 +482,9 @@ export function Settings() {
               Save key
             </button>
           </div>
+          {fanartErr ? (
+            <p className="muted settings-err" data-testid="set-fanart-err">{fanartErr}</p>
+          ) : null}
         </section>
         </div>
 

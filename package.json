@@ -1,9 +1,9 @@
 {
   "name": "fynix-stream",
   "productName": "fynix-stream",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
-  "description": "Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube",
+  "description": "Fynix Stream \u2014 self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube",
   "keywords": [],
   "license": "MIT",
   "author": {

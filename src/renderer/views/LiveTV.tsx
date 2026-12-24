@@ -4,6 +4,8 @@ import { Icon } from '@/components/ui/Icon';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import {
   epgNowNext,
+  epgRefresh,
+  epgStatus,
   getSetting,
   iptvChannels,
   iptvFavorites,
@@ -87,6 +89,7 @@ export function LiveTV() {
   const [liveBar, setLiveBar] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [epg, setEpg] = useState<Map<number, EpgNowNext>>(() => new Map());
+  const [epgBusy, setEpgBusy] = useState(false);
   const [liveProg, setLiveProg] = useState<{ now: EpgProgramme | null; next: EpgProgramme | null } | null>(null);
   const [tick, setTick] = useState(0);
   const [attachTick, setAttachTick] = useState(0);
@@ -104,6 +107,32 @@ export function LiveTV() {
     void iptvGroups().then(setGroups);
     void iptvStatus().then(setStatus);
     void iptvFavorites().then((f) => setFavs(new Set(f)));
+  }, []);
+
+  // Lazy EPG fetch: the guide is hundreds of MB of XMLTV — only download it when
+  // Live TV is actually opened and the guide is missing/stale. Never at app start
+  // (that hung first launch). Polls while open to track completion.
+  useEffect(() => {
+    let triggered = false;
+    const check = async () => {
+      try {
+        const s = await epgStatus();
+        setEpgBusy(s.refreshing);
+        if (!triggered && !s.refreshing) {
+          const stale = !s.lastRefresh || Date.now() - s.lastRefresh > 12 * 3600_000;
+          if (s.programmes === 0 || stale) {
+            triggered = true;
+            setEpgBusy(true);
+            void epgRefresh().catch(() => {});
+          }
+        }
+      } catch {
+        /* best-effort */
+      }
+    };
+    void check();
+    const t = setInterval(() => void check(), 5000);
+    return () => clearInterval(t);
   }, []);
 
   // EPG now/next for the current catalog (chunked IPC; re-polls while open).
@@ -470,6 +499,11 @@ export function LiveTV() {
         ))}
       </aside>
       <section className="livetv-main">
+        {epgBusy && (
+          <div className="livetv-epg-banner" data-testid="livetv-epg-busy">
+            Downloading EPG guide — programme info will appear shortly…
+          </div>
+        )}
         <div className="livetv-toolbar">
           <input
             ref={filterRef}

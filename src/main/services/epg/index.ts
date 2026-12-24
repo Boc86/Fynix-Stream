@@ -36,16 +36,11 @@ const REFRESH_EVERY_MS = 12 * 3600_000;
 export function initEpg(onProgress?: (p: EpgProgress) => void): void {
   initEpgDb(path.join(app.getPath('userData'), 'epg', 'epg.db'));
   progressCb = onProgress ?? null;
-  // Cache-first: only schedule a startup refresh when the guide is missing or
-  // older than the interval — a fresh guide must not re-download hundreds of MB
-  // on every launch. The interval timer keeps it fresh while running.
-  const last = Number(epgGetMeta('lastRefresh') ?? 0);
-  if (!last || Date.now() - last > REFRESH_EVERY_MS) {
-    const delay = !last ? 15_000 : 45_000;
-    setTimeout(() => {
-      refreshEpg().catch((e) => console.error('[epg] background refresh failed (non-fatal):', e));
-    }, delay);
-  }
+  // NO startup auto-download: the default sources are hundreds of MB of XMLTV,
+  // and fetching+parsing them at launch hung the app on first run. The guide is
+  // now fetched lazily when the user opens Live TV (see LiveTV.tsx) or manually
+  // from Settings → Live TV & EPG. The interval timer keeps an existing guide
+  // fresh while the app runs.
   refreshTimer = setInterval(() => {
     refreshEpg().catch(() => {});
   }, REFRESH_EVERY_MS);

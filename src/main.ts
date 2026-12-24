@@ -12,6 +12,12 @@ import { closeYouTube, initYouTubeAutoApply } from './main/youtube';
 import { startTizenTubeUpdater, stopTizenTubeUpdater } from './main/services/tizentube';
 import { startVyla, stopVyla } from './main/services/vyla';
 
+// Dev-only: enable Chrome DevTools remote debugging (FYNIX_CDP_PORT=9222 npm start).
+// Env-gated so it never affects users.
+if (process.env.FYNIX_CDP_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.FYNIX_CDP_PORT);
+}
+
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
   app.quit();

@@ -204,7 +204,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           spellCheck={false}
           onChange={(e) => setProfileName(e.target.value)}
           onKeyDown={(e) => {
-            e.stopPropagation();
             if (e.key === 'Enter') {
               e.preventDefault();
               void submitName();
@@ -247,7 +246,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           spellCheck={false}
           onChange={(e) => setFanartKey(e.target.value)}
           onKeyDown={(e) => {
-            e.stopPropagation();
             if (e.key === 'Enter') {
               e.preventDefault();
               void submitFanart();
@@ -296,7 +294,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           spellCheck={false}
           onChange={(e) => setTmdbKey(e.target.value)}
           onKeyDown={(e) => {
-            e.stopPropagation();
             if (e.key === 'Enter') {
               e.preventDefault();
               void validateTmdb();
@@ -375,7 +372,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             spellCheck={false}
             onChange={(e) => setClientId(e.target.value)}
             onKeyDown={(e) => {
-              e.stopPropagation();
               if (e.key === 'Enter') {
                 e.preventDefault();
                 void connect();
@@ -404,7 +400,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             spellCheck={false}
             onChange={(e) => setKey(e.target.value)}
             onKeyDown={(e) => {
-              e.stopPropagation();
               if (e.key === 'Enter') {
                 e.preventDefault();
                 void submitKey();

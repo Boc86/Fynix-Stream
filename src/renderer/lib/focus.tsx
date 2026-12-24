@@ -101,6 +101,29 @@ class Registry {
     this.notify('__back__');
   }
 
+  /** Leave a focused text input: blur it and hand focus back to the view's
+   *  top-left content item. Escape/arrows-with-no-target use this so a text
+   *  box is never a keyboard trap. */
+  blurInput() {
+    const ae = typeof document !== 'undefined' ? document.activeElement : null;
+    if (ae instanceof HTMLElement) ae.blur();
+    this.focusFirstContent();
+  }
+
+  /** If the DOM-focused element is a registered item, make it the logical focus
+   *  too — keeps move() starting from the right place when DOM focus arrived
+   *  via Tab/click without a registry focus() call. */
+  syncDomFocus() {
+    const ae = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!ae) return;
+    for (const [id, e] of this.items) {
+      if (e.el === ae) {
+        this.focused = id;
+        return;
+      }
+    }
+  }
+
   move(dr: number, dc: number) {
     const curId = this.focused;
     const cur = curId ? this.items.get(curId) : null;
@@ -203,6 +226,47 @@ export function FocusProvider({ initial, children }: { initial?: string; childre
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Input-aware routing: while a text box has focus, arrows/Escape/Enter
+      // must NOT be swallowed into card navigation, and typing keys (incl.
+      // Backspace) must reach the field. Without this, inputs were keyboard
+      // traps (or, before stopPropagation was removed, Backspace navigated back).
+      const ae = typeof document !== 'undefined' ? document.activeElement : null;
+      const typing =
+        ae instanceof HTMLElement &&
+        (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
+      if (typing) {
+        registry.syncDomFocus();
+        switch (e.key) {
+          case 'Escape':
+            e.preventDefault();
+            registry.blurInput();
+            break;
+          case 'Enter':
+            // The field's own onKeyDown (target phase) runs first (save/submit);
+            // blur afterwards so the user is never stuck inside the box.
+            e.preventDefault();
+            registry.blurInput();
+            break;
+          case 'Backspace':
+          case 'Delete':
+            break; // native text editing — never navigate back while typing
+          case 'ArrowUp':
+          case 'ArrowDown':
+          case 'ArrowLeft':
+          case 'ArrowRight': {
+            e.preventDefault();
+            const dr = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+            const dc = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+            registry.move(dr, dc);
+            // No neighbour in that direction → still get the user out of the box.
+            if (document.activeElement === ae) registry.blurInput();
+            break;
+          }
+          default:
+            break; // printable keys: let the field handle them
+        }
+        return;
+      }
       switch (e.key) {
         case 'ArrowUp':
           e.preventDefault();
