@@ -16,6 +16,7 @@ import type {
 import { getDb, getSetting, setSetting } from './settings';
 import { getActiveProfile, getProfileSetting, setProfileSetting } from './profiles';
 import { getValidToken } from './mdblist-oauth';
+import { tmdbDetail } from './tmdb';
 
 const BASE = 'https://api.mdblist.com';
 const UA =
@@ -446,6 +447,35 @@ export async function mdblistScrobble(action: 'start' | 'pause' | 'stop', payloa
   }
 }
 
+/**
+ * Fill missing backdrops from TMDB details (15-min cache). MDBList list
+ * payloads only carry posters, so the landscape Home rails need 16:9 art from
+ * here. Capped per call and failure-tolerant — items still without art fall
+ * back to a top-biased poster crop in the renderer. No-ops without a TMDB key.
+ */
+async function enrichBackdrops(titles: MdbTitle[]): Promise<MdbTitle[]> {
+  const missing = titles.filter((t) => !t.backdrop && t.tmdbId > 0).slice(0, 16);
+  if (missing.length === 0) return titles;
+  const fetched = await Promise.all(
+    missing.map(async (t) => {
+      try {
+        return (await tmdbDetail(t.mediaType, t.tmdbId))?.backdrop ?? null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const byKey = new Map<string, string>();
+  missing.forEach((t, i) => {
+    const b = fetched[i];
+    if (b) byKey.set(`${t.mediaType}:${t.tmdbId}`, b);
+  });
+  if (byKey.size === 0) return titles;
+  return titles.map((t) =>
+    t.backdrop ? t : { ...t, backdrop: byKey.get(`${t.mediaType}:${t.tmdbId}`) ?? null },
+  );
+}
+
 export async function mdblistHomeRows(): Promise<HomeRow[]> {
   const rows: HomeRow[] = [];
   const official = async (mediaType: 'movie' | 'show'): Promise<HomeRow | null> => {
@@ -491,6 +521,11 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
   for (const r of results) {
     if (r.status === 'fulfilled' && r.value && r.value.items.length > 0) rows.push(r.value);
   }
+  // Rows enriched sequentially to stay inside TMDB's rate budget; warm caches
+  // make this a no-op after the first load.
+  for (const row of rows) {
+    row.items = await enrichBackdrops(row.items);
+  }
   return rows;
 }
 
@@ -508,10 +543,11 @@ export async function mdblistWatchlist(): Promise<MdbTitle[]> {
     mdblistApi<{ movies?: unknown[]; shows?: unknown[] }>('/watchlist/items?limit=30&append_to_response=poster'),
   );
   if (!data) return [];
-  return [
+  const titles = [
     ...(data.movies ?? []).map((m) => mapSearchItem(m, 'movie')),
     ...(data.shows ?? []).map((s) => mapSearchItem(s, 'show')),
   ].filter((t): t is MdbTitle => t !== null);
+  return enrichBackdrops(titles);
 }
 
 export async function mdblistWatchedEpisodes(): Promise<MdbWatchedEpisode[]> {

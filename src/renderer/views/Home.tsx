@@ -10,9 +10,9 @@ function SkeletonRow({ title, count, startRow }: { title: string; count: number;
   return (
     <section>
       <div className="row-title">{title}</div>
-      <div className="row">
+      <div className="row row-landscape">
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} className={`card skeleton`} data-testid={`sk-r${startRow}c${i}`} />
+          <div key={i} className={`card card-landscape skeleton`} data-testid={`sk-r${startRow}c${i}`} />
         ))}
       </div>
     </section>
@@ -77,7 +77,7 @@ export function Home() {
         const details = await Promise.all(pts.slice(0, 10).map((p) => tmdbDetail(p.mediaType, p.tmdbId)));
         if (!live) return;
         for (const d of details) {
-          if (d) cwItems.push({ mediaType: d.mediaType, tmdbId: d.tmdbId, title: d.title, poster: d.poster });
+          if (d) cwItems.push({ mediaType: d.mediaType, tmdbId: d.tmdbId, title: d.title, poster: d.poster, backdrop: d.backdrop ?? d.poster });
         }
       }
       setRows(rows2);
@@ -145,9 +145,9 @@ export function Home() {
               </div>
             </section>
           ) : null}
-          <Row title="Continue Watching" items={cw} startRow={2} idPrefix="cw" />
+          <Row title="Continue Watching" items={cw} startRow={2} idPrefix="cw" landscape />
           {watchlist.length > 0 ? (
-            <Row title="My Watchlist" items={watchlist} startRow={3} idPrefix="watchlist" />
+            <Row title="My Watchlist" items={watchlist} startRow={3} idPrefix="watchlist" landscape />
           ) : null}
           {rows.map((row, i) => (
             <Row
@@ -156,6 +156,7 @@ export function Home() {
               items={row.items.map(fromMdbTitle)}
               startRow={i + 4}
               idPrefix={row.id}
+              landscape
             />
           ))}
           {catRows.map((row, i) => (

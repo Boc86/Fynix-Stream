@@ -461,6 +461,11 @@ button {
   width: 21rem;
   height: 11.8125rem;
 }
+/* When a landscape card falls back to a portrait poster (no backdrop yet),
+   bias the crop toward the top so faces survive the 16:9 window. */
+.card.card-landscape .card-poster {
+  object-position: 50% 25%;
+}
 .card-label {
   position: absolute;
   inset: auto 0 0 0;

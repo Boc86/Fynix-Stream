@@ -373,10 +373,10 @@ export async function tmdbCategories(): Promise<HomeRow[]> {
   if (!hasTmdbKey()) return [];
   const specs: { id: string; title: string; path: string; mediaType: 'movie' | 'tv'; landscape?: boolean }[] = [
     { id: 'cat-trending-day', title: 'Trending Today', path: '/trending/all/day', mediaType: 'movie', landscape: true },
-    { id: 'cat-theaters', title: 'In Theaters', path: '/movie/now_playing', mediaType: 'movie' },
-    { id: 'cat-coming-soon', title: 'Coming Soon', path: '/movie/upcoming', mediaType: 'movie' },
-    { id: 'cat-top-tv', title: 'Top Rated TV Shows', path: '/tv/top_rated', mediaType: 'tv' },
-    { id: 'cat-airing', title: 'Currently Airing', path: '/tv/on_the_air', mediaType: 'tv' },
+    { id: 'cat-theaters', title: 'In Theaters', path: '/movie/now_playing', mediaType: 'movie', landscape: true },
+    { id: 'cat-coming-soon', title: 'Coming Soon', path: '/movie/upcoming', mediaType: 'movie', landscape: true },
+    { id: 'cat-top-tv', title: 'Top Rated TV Shows', path: '/tv/top_rated', mediaType: 'tv', landscape: true },
+    { id: 'cat-airing', title: 'Currently Airing', path: '/tv/on_the_air', mediaType: 'tv', landscape: true },
   ];
   const settled = await Promise.allSettled(
     specs.map((s) =>
