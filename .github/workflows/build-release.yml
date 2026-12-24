@@ -39,10 +39,10 @@ jobs:
       - name: Sanity-check packages
         run: |
           set -e
-          RPM=$(ls out/make/*.rpm 2>/dev/null | head -1)
-          DEB=$(ls out/make/*.deb 2>/dev/null | head -1)
-          [ -n "$RPM" ] || { echo "no rpm produced"; ls -R out/make; exit 1; }
-          [ -n "$DEB" ] || { echo "no deb produced"; ls -R out/make; exit 1; }
+          RPM=$(find out/make -name '*.rpm' | head -1)
+          DEB=$(find out/make -name '*.deb' | head -1)
+          [ -n "$RPM" ] || { echo "no rpm produced"; find out/make; exit 1; }
+          [ -n "$DEB" ] || { echo "no deb produced"; find out/make; exit 1; }
           rpm -qpi "$RPM"
           rpm -qlp "$RPM" | head -15
           dpkg-deb -I "$DEB"
@@ -52,8 +52,8 @@ jobs:
         with:
           name: fynix-stream-linux-${{ github.sha }}
           path: |
-            out/make/*.deb
-            out/make/*.rpm
+            out/make/**/*.deb
+            out/make/**/*.rpm
 
       # Tag pushes (v*) cut a GitHub Release with the packages; branch pushes
       # just produce downloadable artifacts from the run.
@@ -62,8 +62,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            out/make/*.deb
-            out/make/*.rpm
+            out/make/**/*.deb
+            out/make/**/*.rpm
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
