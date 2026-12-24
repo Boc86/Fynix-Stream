@@ -99,7 +99,6 @@ export function initIptvCatalog(dbPath: string): void {
       dead INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_channels_grp ON channels(grp, dead);
-    CREATE INDEX IF NOT EXISTS idx_channels_tvgid ON channels(tvg_id);
     CREATE TABLE IF NOT EXISTS iptv_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
   // Migration: add tvg columns to catalogs created before EPG support.
@@ -107,6 +106,9 @@ export function initIptvCatalog(dbPath: string): void {
   const have = new Set(cols.map((c) => c.name));
   if (!have.has('tvg_id')) db.exec('ALTER TABLE channels ADD COLUMN tvg_id TEXT');
   if (!have.has('tvg_name')) db.exec('ALTER TABLE channels ADD COLUMN tvg_name TEXT');
+  // Index must come AFTER the migration: on pre-EPG databases the table exists
+  // without tvg_id, so creating the index inside the block above would throw.
+  db.exec('CREATE INDEX IF NOT EXISTS idx_channels_tvgid ON channels(tvg_id)');
 }
 
 export function closeIptvCatalog(): void {
