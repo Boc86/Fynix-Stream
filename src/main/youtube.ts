@@ -13,10 +13,15 @@ import { getTizenTubeScriptPath, setTizenTubeUpdatedHandler } from './services/t
 
 const YT_URL = 'https://www.youtube.com/tv';
 const PARTITION = 'persist:tizentube';
-// Clean desktop-Chrome UA: the default Electron UA advertises "Electron",
-// which YouTube treats as an unusual client.
+// YouTube serves the /tv app only to TV-class clients: a desktop UA gets the
+// "you are being directed to youtube.com" redirect interstitial instead. This
+// is TizenTube's own spoofed Cobalt/Starboard ATV UA (google Chromecast
+// profile from mods/features/userAgentSpoofing.js) — the same client hint the
+// TV webview sends.
 const UA =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Linux armeabi-v7a; Android 14) Cobalt/25.lts.30.1034958-gold (unlike Gecko) ' +
+  'v8/8.8.278.17-jit gles Starboard/15, Google_ATV_sabrina_2020/UTTC.250917.004 ' +
+  '(google, Chromecast) com.google.android.youtube.tv/5.30.301';
 
 export type YouTubeBounds = { x: number; y: number; width: number; height: number };
 export type YouTubeStateName = 'closed' | 'loading' | 'ready' | 'error';
