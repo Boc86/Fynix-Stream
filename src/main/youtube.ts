@@ -75,9 +75,17 @@ export function openYouTube(hostWin: BrowserWindow, sender: Sender, initialUrl?:
   send = sender;
   prepareSession();
   if (ytWin && !ytWin.isDestroyed()) {
-    // Already open — just bring it to the front.
+    // Already open — bring it to the front.
     if (ytWin.isMinimized()) ytWin.restore();
     ytWin.focus();
+    // Deep-link (e.g. a trailer) while the window is already open.
+    if (
+      initialUrl &&
+      (initialUrl.startsWith('https://www.youtube.com/') ||
+        initialUrl.startsWith('https://youtube.com/'))
+    ) {
+      ytWin.webContents.loadURL(initialUrl);
+    }
     return;
   }
   ytWin = new BrowserWindow({

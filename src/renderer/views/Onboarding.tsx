@@ -264,7 +264,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </button>
         <button
           ref={fanartSkipRef}
-          className="onb-btn"
+          className="onb-btn ghost"
           data-testid="onb-fanart-skip"
           onClick={() => void finish()}
         >
@@ -314,7 +314,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </button>
         <button
           ref={tmdbSkipRef}
-          className="onb-btn"
+          className="onb-btn ghost"
           data-testid="onb-tmdb-skip"
           onClick={() => void finish()}
         >
@@ -422,7 +422,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </button>
           <button
             ref={mdbSkipRef}
-            className="onb-btn"
+            className="onb-btn ghost"
             data-testid="onb-mdb-skip"
             onClick={() => setStep('tmdb')}
           >
