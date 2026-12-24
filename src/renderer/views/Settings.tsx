@@ -4,15 +4,23 @@ import { useRouter } from '@/app/router';
 import { useProfileStore } from '@/app/profiles-store';
 import {
   appVersion,
+  epgRefresh,
+  epgSetSources,
+  epgStatus,
   getActiveProfile,
+  getSetting,
   hasMdbKey,
   iptvRefresh,
   iptvStatus,
   mdbOauthDisconnect,
   mdbOauthStart,
   mdbOauthStatus,
+  onEpgProgress,
   onMdbOauthEvent,
+  setSetting,
   tmdbStatus,
+  type EpgSourceStatus,
+  type EpgStatus,
   type MdbDeviceLogin,
   type MdbOauthEvent,
   type MdbOauthStatus,
@@ -24,10 +32,40 @@ function fmtExpiry(ts: number | null): string {
   return new Date(ts).toLocaleDateString();
 }
 
+/** One EPG source toggle (D-pad focusable; rendered in a 2-column grid). */
+function SourceToggle({
+  src,
+  pos,
+  onToggle,
+}: {
+  src: EpgSourceStatus;
+  pos: { row: number; col: number };
+  onToggle: () => void;
+}) {
+  const ref = useFocusItem(`set-epg-src-${src.id}`, pos, onToggle);
+  return (
+    <button
+      ref={ref}
+      className={`btn src-toggle${src.enabled ? ' on' : ''}`}
+      data-testid={`set-epg-src-${src.id}`}
+      onClick={onToggle}
+    >
+      <span className="src-dot" aria-hidden="true" />
+      <span className="src-label">{src.label}</span>
+      {src.error ? (
+        <span className="src-err" title={src.error}>
+          ⚠
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /**
  * Settings: MDBList connection (device-code sign-in / disconnect), TMDB
- * status, IPTV playlist refresh, profile switch, app version.
- * D-pad navigable; Escape/Back pops.
+ * status, Live TV (playlist refresh + channel manager), EPG guide (source
+ * toggles + manual refresh + progress), playback (autoplay), profile switch,
+ * app version. D-pad navigable; Escape/Back pops.
  */
 export function Settings() {
   const push = useRouter((s) => s.push);
@@ -42,6 +80,11 @@ export function Settings() {
   const [device, setDevice] = useState<MdbDeviceLogin | null>(null);
   const [stage, setStage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [epg, setEpg] = useState<EpgStatus | null>(null);
+  const [epgStage, setEpgStage] = useState('');
+  const [epgBusy, setEpgBusy] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
+  const [hiddenCount, setHiddenCount] = useState(0);
 
   useEffect(() => {
     void (async () => {
@@ -51,6 +94,15 @@ export function Settings() {
       setIptv(await iptvStatus());
       setProfile(await getActiveProfile());
       setVersion(await appVersion());
+      setEpg(await epgStatus());
+      setAutoplay((await getSetting('autoplayNext')) === '1');
+      try {
+        const h = await getSetting('livetvHidden');
+        const arr: unknown = h ? JSON.parse(h) : [];
+        setHiddenCount(Array.isArray(arr) ? arr.length : 0);
+      } catch {
+        setHiddenCount(0);
+      }
     })();
   }, []);
 
@@ -82,6 +134,18 @@ export function Settings() {
         return;
       }
       setStage(ev.message || ev.stage);
+    });
+    return off;
+  }, []);
+
+  // EPG progress (background or manual refresh)
+  useEffect(() => {
+    const off = onEpgProgress((p) => {
+      setEpgStage(p.message);
+      if (p.phase === 'done' || p.phase === 'error') {
+        setEpgBusy(false);
+        void epgStatus().then(setEpg);
+      }
     });
     return off;
   }, []);
@@ -118,10 +182,42 @@ export function Settings() {
     setBusy(false);
   };
 
+  const toggleSource = async (s: EpgSourceStatus) => {
+    if (!epg) return;
+    const enabled = epg.sources.filter((x) => x.enabled).map((x) => x.id);
+    const next = s.enabled ? enabled.filter((id) => id !== s.id) : [...enabled, s.id];
+    await epgSetSources(next);
+    setEpg(await epgStatus());
+  };
+
+  const doRefreshEpg = async () => {
+    setEpgBusy(true);
+    setEpgStage('Refreshing guide…');
+    try {
+      await epgRefresh();
+    } catch (e) {
+      setEpgStage(`Refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    setEpg(await epgStatus());
+    setEpgBusy(false);
+  };
+
+  const toggleAutoplay = async () => {
+    const v = autoplay ? '0' : '1';
+    await setSetting('autoplayNext', v);
+    setAutoplay(!autoplay);
+  };
+
+  const srcCount = epg?.sources.length ?? 6;
+  const epgRow = 2 + Math.ceil(srcCount / 2);
+
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
   const iptvRef = useFocusItem('set-iptv-refresh', { row: 1, col: 0 }, () => void doRefreshIptv());
-  const profilesRef = useFocusItem('set-profiles', { row: 1, col: 1 }, () => push('profiles'));
+  const manageRef = useFocusItem('set-manage-channels', { row: 1, col: 1 }, () => push('channels'));
+  const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
+  const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
+  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 2, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
 
@@ -183,6 +279,11 @@ export function Settings() {
             {iptv ? `${iptv.channels.toLocaleString()} channels` : '…'}
             {iptv?.lastRefresh ? ` — updated ${new Date(iptv.lastRefresh).toLocaleString()}` : ''}
           </p>
+          <p className="muted" data-testid="set-hidden-count">
+            {hiddenCount > 0
+              ? `${hiddenCount.toLocaleString()} channels hidden`
+              : 'All channels visible'}
+          </p>
           <div className="btn-row">
             <button
               ref={iptvRef}
@@ -193,7 +294,66 @@ export function Settings() {
             >
               Refresh playlists
             </button>
+            <button
+              ref={manageRef}
+              className="btn"
+              data-testid="set-manage-channels"
+              onClick={() => push('channels')}
+            >
+              Manage channels…
+            </button>
           </div>
+        </section>
+
+        <section className="settings-section">
+          <h2>EPG Guide</h2>
+          <p className="muted" data-testid="set-epg-status">
+            {epg
+              ? `${epg.programmes.toLocaleString()} programmes · ${epg.mapped.toLocaleString()}/${epg.totalChannels.toLocaleString()} channels matched` +
+                (epg.lastRefresh ? ` — updated ${new Date(epg.lastRefresh).toLocaleString()}` : '')
+              : '…'}
+          </p>
+          <div className="src-grid" data-testid="set-epg-sources">
+            {(epg?.sources ?? []).map((s, i) => (
+              <SourceToggle
+                key={s.id}
+                src={s}
+                pos={{ row: 2 + Math.floor(i / 2), col: i % 2 }}
+                onToggle={() => void toggleSource(s)}
+              />
+            ))}
+          </div>
+          <div className="btn-row">
+            <button
+              ref={epgRefreshRef}
+              className="btn"
+              data-testid="set-epg-refresh"
+              disabled={busy || epgBusy || !!epg?.refreshing}
+              onClick={() => void doRefreshEpg()}
+            >
+              {epgBusy || epg?.refreshing ? 'Refreshing…' : 'Refresh guide now'}
+            </button>
+          </div>
+          {epgStage ? (
+            <p className="muted" data-testid="set-epg-stage">
+              {epgStage}
+            </p>
+          ) : null}
+        </section>
+
+        <section className="settings-section">
+          <h2>Playback</h2>
+          <div className="btn-row">
+            <button
+              ref={autoplayRef}
+              className={`btn${autoplay ? ' primary' : ''}`}
+              data-testid="set-autoplay"
+              onClick={() => void toggleAutoplay()}
+            >
+              Auto-play next episode: {autoplay ? 'On' : 'Off'}
+            </button>
+          </div>
+          <p className="muted">When on, the next episode starts automatically after the current one ends.</p>
         </section>
 
         <section className="settings-section">

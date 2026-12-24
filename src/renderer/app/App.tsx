@@ -11,6 +11,7 @@ import { Settings } from '@/views/Settings';
 import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
 import { LiveTV } from '@/views/LiveTV';
+import { ChannelManager } from '@/views/ChannelManager';
 import { NavBar } from '@/components/NavBar';
 
 const VIEWS: Record<string, ComponentType> = {
@@ -21,6 +22,7 @@ const VIEWS: Record<string, ComponentType> = {
   settings: Settings,
   profiles: ProfilePicker,
   livetv: LiveTV,
+  channels: ChannelManager,
 };
 
 export default function App() {

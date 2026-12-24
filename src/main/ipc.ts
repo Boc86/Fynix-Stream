@@ -56,7 +56,14 @@ import {
 } from './services/epg';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
-const SETTINGS_ALLOWLIST = new Set(['tmdbApiKey', 'onboardingDone', 'lastProfileId']);
+const SETTINGS_ALLOWLIST = new Set([
+  'tmdbApiKey',
+  'onboardingDone',
+  'lastProfileId',
+  'livetvHidden',
+  'livetvOrder',
+  'autoplayNext',
+]);
 
 export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('app:version', () => app.getVersion());
@@ -145,7 +152,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('iptv:groups', () => listGroups());
   ipcMain.handle(
     'iptv:channels',
-    (_e, opts?: { group?: string; query?: string; favoritesOnly?: boolean; limit?: number; offset?: number }) => {
+    (_e, opts?: {
+      group?: string;
+      query?: string;
+      favoritesOnly?: boolean;
+      excludeIds?: number[];
+      orderIds?: number[];
+      limit?: number;
+      offset?: number;
+    }) => {
       let favorites: number[] | undefined;
       if (opts?.favoritesOnly) {
         const prof = getActiveProfile();

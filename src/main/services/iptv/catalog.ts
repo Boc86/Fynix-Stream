@@ -30,6 +30,8 @@ export type ChannelQuery = {
   excludeIds?: number[];
   /** Restrict to these ids (renderer re-sorts into favorite order). */
   ids?: number[];
+  /** Custom order — these ids sort first, in array order (temp-table join). */
+  orderIds?: number[];
   limit?: number;
   offset?: number;
 };
@@ -207,10 +209,25 @@ export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
     where.push('id NOT IN (SELECT id FROM _excluded)');
   }
   where.push('1=1'); // keeps the builder simple; harmless
-  const limit = Math.min(opts.limit ?? 500, 5000);
+  // Custom ordering: user-saved order first (by position), then everything
+  // else alphabetically. Done in SQL via a temp table so LIMIT/OFFSET paging
+  // stays correct.
+  let join = '';
+  let order = 'name';
+  if (opts.orderIds && opts.orderIds.length) {
+    d.exec('CREATE TEMP TABLE IF NOT EXISTS _ord (oid INTEGER PRIMARY KEY, pos INTEGER)');
+    d.exec('DELETE FROM _ord');
+    const st = d.prepare('INSERT INTO _ord (oid, pos) VALUES (?, ?)');
+    opts.orderIds.forEach((id, i) => st.run(id, i));
+    join = 'LEFT JOIN _ord ON _ord.oid = channels.id';
+    order = 'CASE WHEN _ord.pos IS NULL THEN 1 ELSE 0 END, _ord.pos, channels.name';
+  }
+  const limit = Math.min(opts.limit ?? 500, 20000);
   const offset = opts.offset ?? 0;
   const rows = d
-    .prepare(`SELECT * FROM channels WHERE ${where.join(' AND ')} ORDER BY name LIMIT ? OFFSET ?`)
+    .prepare(
+      `SELECT channels.* FROM channels ${join} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    )
     .all(...args, limit, offset) as Row[];
   return rows.map(mapRow);
 }

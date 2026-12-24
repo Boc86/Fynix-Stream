@@ -179,6 +179,8 @@ export const iptvChannels = (opts?: {
   group?: string;
   query?: string;
   favoritesOnly?: boolean;
+  excludeIds?: number[];
+  orderIds?: number[];
   limit?: number;
   offset?: number;
 }) => call<IptvChannelRow[]>('iptv:channels', [], opts);

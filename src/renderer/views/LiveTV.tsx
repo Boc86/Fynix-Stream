@@ -4,6 +4,7 @@ import { Icon } from '@/components/ui/Icon';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import {
   epgNowNext,
+  getSetting,
   iptvChannels,
   iptvChannel,
   iptvFavorites,
@@ -150,10 +151,26 @@ export function LiveTV() {
 
   const load = useCallback(
     async (g: string | null, q: string, favOnly: boolean) => {
+      // Channel-manager prefs (hide/show + custom order), read fresh on every
+      // load so edits in Settings apply the next time the list loads.
+      let excludeIds: number[] | undefined;
+      let orderIds: number[] | undefined;
+      try {
+        const h = await getSetting('livetvHidden');
+        const hArr: unknown = h ? JSON.parse(h) : null;
+        if (Array.isArray(hArr) && hArr.length) excludeIds = hArr as number[];
+        const o = await getSetting('livetvOrder');
+        const oArr: unknown = o ? JSON.parse(o) : null;
+        if (Array.isArray(oArr) && oArr.length) orderIds = oArr as number[];
+      } catch {
+        /* corrupt prefs are ignored — defaults apply */
+      }
       const rows = await iptvChannels({
         group: g ?? undefined,
         query: q.trim() || undefined,
         favoritesOnly: favOnly,
+        excludeIds,
+        orderIds,
         limit: PAGE,
       });
       setChannels(rows);
