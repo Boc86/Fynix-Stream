@@ -25,6 +25,21 @@ if (started) {
 
 let mainWindow: BrowserWindow | null = null;
 
+// Single instance: focusing the existing window beats spawning a competing
+// instance — two instances would each start their own vyla server and fight
+// over the playback/stream-proxy ports. A second launch just refocuses.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 function createWindow() {
   // Design canvas is 1920x1080 logical; scale up for 4K TVs.
   const { height } = screen.getPrimaryDisplay().size;
@@ -74,7 +89,9 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+// Init only when this process holds the single-instance lock (a losing
+// second launch already quit above — it must not start vyla/proxy/etc.).
+if (gotLock) app.whenReady().then(() => {
   // Settings KV must exist before anything reads settings (IPC, vyla provisioning).
   initSettingsDb(path.join(app.getPath('userData'), 'app.db'));
   // Profiles index + per-profile DBs (MDBList key, resume points) — same rule: before IPC.
