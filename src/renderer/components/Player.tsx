@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Hls from 'hls.js';
 import { useRouter } from '@/app/router';
-import { resolveSources, scrobble, setResumePoint, setWatched } from '@/lib/api';
+import { resolveSources, scrobble, setResumePoint, setWatched, vylaSubtitles } from '@/lib/api';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
-import type { StreamSource } from '@shared/types';
+import { Icon } from '@/components/ui/Icon';
+import type { StreamSource, VylaSubtitle } from '@shared/types';
 
 export interface PlayerParams {
   sources: StreamSource[];
@@ -61,7 +62,13 @@ export function Player() {
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [overlay, setOverlay] = useState(true);
-  const [sourceListOpen, setSourceListOpen] = useState(false);
+  // 7movies-style OSD (Vyla playback only — Live TV / YouTube have their own UI)
+  const [osdOpen, setOsdOpen] = useState(false);
+  const [osdSel, setOsdSel] = useState(0);
+  const [subs, setSubs] = useState<VylaSubtitle[]>([]);
+  const [subUrl, setSubUrl] = useState<string | null>(null); // blob URL of the active track
+  const [subIdx, setSubIdx] = useState(-1); // -1 = Off
+  const [aspect, setAspect] = useState('default');
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -148,6 +155,64 @@ export function Player() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Subtitle tracks from Vyla (OSD → Subtitles) — fetched once per title.
+  useEffect(() => {
+    if (!params?.tmdbId) return;
+    let cancelled = false;
+    void vylaSubtitles({
+      mediaType: params.mediaType,
+      tmdbId: params.tmdbId,
+      ...(params.season != null ? { season: params.season, episode: params.episode } : {}),
+    }).then((s) => {
+      if (!cancelled) setSubs(s);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params?.tmdbId, params?.mediaType, params?.season, params?.episode]);
+
+  /** SRT → WebVTT (timestamp commas → dots; header added). */
+  const srtToVtt = (srt: string): string =>
+    `WEBVTT\n\n${srt.replace(/\r+/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`;
+
+  /** Pick a subtitle track (index into `subs`, -1 = Off). Fetch → VTT → blob <track>. */
+  const selectSub = useCallback(
+    async (i: number) => {
+      setSubIdx(i);
+      if (i < 0) {
+        setSubUrl((u) => {
+          if (u) URL.revokeObjectURL(u);
+          return null;
+        });
+        return;
+      }
+      const s = subs[i];
+      if (!s) return;
+      try {
+        const res = await fetch(s.file);
+        if (!res.ok) throw new Error(`subtitle fetch ${res.status}`);
+        const text = await res.text();
+        const vtt = s.type === 'vtt' || /^WEBVTT/i.test(text.slice(0, 200)) ? text : srtToVtt(text);
+        const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+        setSubUrl((u) => {
+          if (u) URL.revokeObjectURL(u);
+          return url;
+        });
+      } catch {
+        showToast('Subtitle download failed');
+      }
+    },
+    [subs, showToast],
+  );
+
+  // apply the active subtitle track to the video element
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    for (const t of Array.from(v.textTracks)) t.mode = subUrl ? 'showing' : 'disabled';
+  }, [subUrl, idx]);
 
   const failover = useCallback(() => {
     const next = idxRef.current + 1;
@@ -364,18 +429,180 @@ export function Player() {
     (nextIdx: number) => {
       if (nextIdx === idxRef.current) return;
       saveResumeLocal();
-      setSourceListOpen(false);
       setIdx(nextIdx);
       showToast(`Switched to ${sources[nextIdx]?.label ?? 'source'}`);
     },
     [saveResumeLocal, sources, showToast],
   );
 
-  // player-scoped keys (arrows seek while the player owns the screen)
+  // ── OSD model (7movies-style: sectioned option list) ──
+  type OsdItem =
+    | { kind: 'header'; label: string }
+    | { kind: 'option'; section: string; label: string; active: boolean; onPick: () => void };
+
+  const osdItems = useMemo<OsdItem[]>(() => {
+    const items: OsdItem[] = [];
+    // AUDIO — Vyla source labels that identify audio variants (dub/sub/language).
+    // Vyla has no separate audio-track API; dub/sub variants arrive as sources.
+    const audioOpts = sources
+      .map((s, i) => ({ s, i }))
+      .filter(({ s }) =>
+        /dub|sub\b|eng|multi|latino|jpn|japan|espa|spanish|ital|french|german|audio/i.test(s.label),
+      );
+    items.push({ kind: 'header', label: 'Audio' });
+    if (audioOpts.length) {
+      for (const { s, i } of audioOpts)
+        items.push({
+          kind: 'option',
+          section: 'audio',
+          label: s.label,
+          active: i === idx,
+          onPick: () => switchSource(i),
+        });
+    } else {
+      items.push({
+        kind: 'option',
+        section: 'audio',
+        label: 'Default (source audio)',
+        active: true,
+        onPick: () => {},
+      });
+    }
+    // SUBTITLES — from Vyla
+    items.push({ kind: 'header', label: 'Subtitles' });
+    items.push({
+      kind: 'option',
+      section: 'subs',
+      label: 'Off',
+      active: subIdx === -1,
+      onPick: () => void selectSub(-1),
+    });
+    subs.forEach((s, i) =>
+      items.push({
+        kind: 'option',
+        section: 'subs',
+        label: s.label,
+        active: subIdx === i,
+        onPick: () => void selectSub(i),
+      }),
+    );
+    // SOURCES — every resolved Vyla source
+    items.push({ kind: 'header', label: 'Sources' });
+    sources.forEach((s, i) =>
+      items.push({
+        kind: 'option',
+        section: 'sources',
+        label: s.label,
+        active: i === idx,
+        onPick: () => switchSource(i),
+      }),
+    );
+    // ASPECT RATIO
+    items.push({ kind: 'header', label: 'Aspect ratio' });
+    const aspects: [string, string][] = [
+      ['default', 'Default'],
+      ['fill', 'Fill'],
+      ['16x9', '16:9'],
+      ['4x3', '4:3'],
+    ];
+    for (const [k, label] of aspects)
+      items.push({
+        kind: 'option',
+        section: 'aspect',
+        label,
+        active: aspect === k,
+        onPick: () => setAspect(k),
+      });
+    return items;
+  }, [sources, idx, subs, subIdx, aspect, switchSource, selectSub]);
+
+  /** Flat list of selectable option indices (headers skipped) for D-pad nav. */
+  const osdOptionIdxs = useMemo(
+    () => osdItems.map((it, i) => (it.kind === 'option' ? i : -1)).filter((i) => i >= 0),
+    [osdItems],
+  );
+
+  const moveOsdSel = useCallback(
+    (delta: number) => {
+      setOsdSel((s) => {
+        const n = osdOptionIdxs.length;
+        if (!n) return 0;
+        return (s + delta + n) % n;
+      });
+    },
+    [osdOptionIdxs.length],
+  );
+
+  const pickOsd = useCallback(() => {
+    const i = osdOptionIdxs[osdSel];
+    if (i == null) return;
+    const it = osdItems[i];
+    if (it.kind === 'option') it.onPick();
+  }, [osdOptionIdxs, osdSel, osdItems]);
+
+  const openOsd = useCallback(() => {
+    setOsdSel(0);
+    setOsdOpen(true);
+    showOverlay();
+  }, [showOverlay]);
+
+  /** Aspect-ratio modes apply to the video element (default = letterbox). */
+  const aspectStyle = useMemo<CSSProperties>(() => {
+    if (aspect === 'fill') return { objectFit: 'fill' };
+    if (aspect === '16x9' || aspect === '4x3')
+      return {
+        display: 'block',
+        width: 'auto',
+        height: '100%',
+        margin: '0 auto',
+        aspectRatio: aspect === '16x9' ? '16 / 9' : '4 / 3',
+        objectFit: 'cover',
+      };
+    return { objectFit: 'contain' };
+  }, [aspect]);
+
+  // player-scoped keys — CAPTURE phase so the open OSD can swallow keys before
+  // the global focus/back handlers (arrows/back) ever see them
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const v = videoRef.current;
       if (v?.muted) v.muted = false; // any keypress counts as a user gesture
+      if (osdOpen) {
+        switch (e.key) {
+          case 'ArrowDown':
+            e.preventDefault();
+            e.stopPropagation();
+            moveOsdSel(1);
+            return;
+          case 'ArrowUp':
+            e.preventDefault();
+            e.stopPropagation();
+            moveOsdSel(-1);
+            return;
+          case 'Enter':
+          case 'MediaPlayPause':
+            e.preventDefault();
+            e.stopPropagation();
+            pickOsd();
+            return;
+          case 'Menu':
+          case 'ContextMenuItem':
+          case 'Escape':
+            e.preventDefault();
+            e.stopPropagation();
+            setOsdOpen(false);
+            showOverlay();
+            return;
+          case ' ':
+            e.preventDefault();
+            e.stopPropagation();
+            togglePlay();
+            return;
+          default:
+            e.stopPropagation(); // swallow everything else while the OSD is open
+            return;
+        }
+      }
       switch (e.key) {
         case ' ':
         case 'MediaPlayPause':
@@ -422,16 +649,15 @@ export function Player() {
         case 'Menu':
         case 'ContextMenuItem':
           e.preventDefault();
-          setSourceListOpen((o) => !o);
-          showOverlay();
+          openOsd();
           break;
         default:
           showOverlay();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [togglePlay, seek, showOverlay]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [togglePlay, seek, showOverlay, osdOpen, moveOsdSel, pickOsd, openOsd]);
 
   useEffect(() => {
     showOverlay(); // initial 4 s visible
@@ -441,8 +667,12 @@ export function Player() {
 
   return (
     <div className="player" data-testid="player">
-      <video ref={videoRef} className="player-video" playsInline autoPlay />
-      {!started && !sourceListOpen ? (
+      <video ref={videoRef} className="player-video" playsInline autoPlay style={aspectStyle}>
+        {subUrl ? (
+          <track kind="subtitles" src={subUrl} srcLang="en" label="Subtitles" default />
+        ) : null}
+      </video>
+      {!started && !osdOpen ? (
         <div className="player-status" data-testid="player-status">
           {resolving
             ? 'Finding sources…'
@@ -477,8 +707,8 @@ export function Player() {
             <button className="ctl" data-testid="ctl-ff" onClick={() => seek(10)}>
               +10s
             </button>
-            <button className="ctl" data-testid="ctl-sources" onClick={() => setSourceListOpen((o) => !o)}>
-              Sources
+            <button className="ctl" data-testid="ctl-osd" onClick={openOsd}>
+              Options
             </button>
             <button className="ctl" data-testid="ctl-back" onClick={() => pop()}>
               Back
@@ -486,18 +716,31 @@ export function Player() {
           </div>
         </div>
       </div>
-      {sourceListOpen ? (
-        <div className="source-switcher" data-testid="source-switcher">
-          <div className="row-title">Switch source</div>
-          {sources.map((s, i) => (
-            <button
-              key={s.url}
-              className={`source-item${i === idx ? ' active' : ''}`}
-              onClick={() => switchSource(i)}
-            >
-              <span className="source-label">{s.label}</span>
-            </button>
-          ))}
+      {osdOpen ? (
+        <div className="osd" data-testid="osd">
+          {osdItems.map((it, i) =>
+            it.kind === 'header' ? (
+              <div className="osd-header" key={`h-${i}`}>
+                {it.label}
+              </div>
+            ) : (
+              <button
+                key={`o-${i}`}
+                className={`osd-option${it.active ? ' active' : ''}${
+                  osdOptionIdxs[osdSel] === i ? ' sel' : ''
+                }`}
+                data-testid={`osd-opt-${it.section}`}
+                onClick={() => {
+                  const pos = osdOptionIdxs.indexOf(i);
+                  if (pos >= 0) setOsdSel(pos);
+                  it.onPick();
+                }}
+              >
+                {it.active ? <Icon name="check" /> : <span className="osd-dot" />}
+                <span className="osd-label">{it.label}</span>
+              </button>
+            ),
+          )}
         </div>
       ) : null}
       <Toast message={toast} />
