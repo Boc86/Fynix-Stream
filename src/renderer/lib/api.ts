@@ -110,10 +110,8 @@ export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: numbe
 export const mdblistWatchedEpisodes = () =>
   call<MdbWatchedEpisode[]>('mdblist:watchedEpisodes', []).catch(() => []);
 
-export type YouTubeBounds = { x: number; y: number; width: number; height: number };
 export type YouTubeState = { state: 'closed' | 'loading' | 'ready' | 'error'; detail?: string };
-export const youtubeOpen = (b: YouTubeBounds) => call<void>('youtube:open', undefined, b);
-export const youtubeSetBounds = (b: YouTubeBounds) => call<void>('youtube:setBounds', undefined, b);
+export const youtubeOpen = () => call<void>('youtube:open', undefined);
 export const youtubeClose = () => call<void>('youtube:close', undefined);
 export function onYouTubeState(cb: (s: YouTubeState) => void): () => void {
   const a = bridge();
