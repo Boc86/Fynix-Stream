@@ -7,6 +7,7 @@ const TABS: { view: string; label: string; icon: IconName }[] = [
   { view: 'home', label: 'Home', icon: 'home' },
   { view: 'search', label: 'Search', icon: 'search' },
   { view: 'livetv', label: 'Live TV', icon: 'tv' },
+  { view: 'youtube', label: 'YouTube', icon: 'youtube' },
   { view: 'settings', label: 'Settings', icon: 'settings' },
 ];
 

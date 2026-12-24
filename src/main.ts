@@ -8,6 +8,8 @@ import { closeIptvCatalog, initIptvCatalog } from './main/services/iptv/catalog'
 import { closeEpgDb, initEpg, stopEpg } from './main/services/epg';
 import { startIptvRefresh, stopIptvRefresh } from './main/services/iptv/playlists';
 import { startStreamProxy, stopStreamProxy } from './main/services/iptv/proxy';
+import { closeYouTube, initYouTubeAutoApply } from './main/youtube';
+import { startTizenTubeUpdater, stopTizenTubeUpdater } from './main/services/tizentube';
 import { startVyla, stopVyla } from './main/services/vyla';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -80,6 +82,10 @@ app.whenReady().then(() => {
   startVyla().catch((e) => console.error('[main] vyla start failed (non-fatal):', e));
   // IPTV playlist refresh: background at startup + every 24h; progress → renderer.
   startIptvRefresh((p) => mainWindow?.webContents.send('iptv:progress', p));
+  // YouTube/TizenTube: keep the injected userscript current (first-launch
+  // download + 6-hourly registry check; auto-applies to an open view).
+  initYouTubeAutoApply();
+  startTizenTubeUpdater();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -89,6 +95,8 @@ app.on('before-quit', () => {
   stopVyla();
   stopIptvRefresh();
   stopStreamProxy();
+  closeYouTube();
+  stopTizenTubeUpdater();
   stopEpg();
   closeEpgDb();
   closeSettingsDb();

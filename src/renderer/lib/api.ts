@@ -108,7 +108,18 @@ export const iptvProbe = (items: Array<{ id: number; url: string }>) =>
 
 export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
 export const mdblistWatchedEpisodes = () =>
-  call<MdbWatchedEpisode[]>('mdblist:watchedEpisodes', []);
+  call<MdbWatchedEpisode[]>('mdblist:watchedEpisodes', []).catch(() => []);
+
+export type YouTubeBounds = { x: number; y: number; width: number; height: number };
+export type YouTubeState = { state: 'closed' | 'loading' | 'ready' | 'error'; detail?: string };
+export const youtubeOpen = (b: YouTubeBounds) => call<void>('youtube:open', undefined, b);
+export const youtubeSetBounds = (b: YouTubeBounds) => call<void>('youtube:setBounds', undefined, b);
+export const youtubeClose = () => call<void>('youtube:close', undefined);
+export function onYouTubeState(cb: (s: YouTubeState) => void): () => void {
+  const a = bridge();
+  if (!a) return () => {};
+  return a.on('youtube:state', (s) => cb(s as YouTubeState));
+}
 export const watchedEpisodes = (tmdbId: number) => call<WatchedEpisode[]>('watched:list', [], tmdbId);
 export const setWatched = (tmdbId: number, season: number, episode: number, watched: boolean) =>
   call<void>('watched:set', undefined, tmdbId, season, episode, watched);

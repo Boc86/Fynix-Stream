@@ -47,6 +47,8 @@ import {
 } from './services/iptv/catalog';
 import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
 import { probeStreams, streamUrl } from './services/iptv/proxy';
+import { closeYouTube, openYouTube, setYouTubeBounds, youtubeState, type YouTubeBounds } from './youtube';
+import { tizenTubeStatus } from './services/tizentube';
 import {
   epgGuide,
   epgNowNext,
@@ -85,6 +87,20 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       return []; // not connected / budget / offline — renderer falls back to local-only badges
     }
   });
+  // YouTube (TizenTube-injected WebContentsView) — bounds come from the
+  // renderer container; state flows back via 'youtube:state' events.
+  ipcMain.handle('youtube:open', (_e, bounds: unknown) => {
+    const win = getWindow();
+    if (!win || win.isDestroyed()) return;
+    openYouTube((bounds ?? {}) as Partial<YouTubeBounds>, win, (payload) => {
+      if (!win.isDestroyed()) win.webContents.send('youtube:state', payload);
+    });
+  });
+  ipcMain.handle('youtube:setBounds', (_e, bounds: unknown) => {
+    setYouTubeBounds((bounds ?? {}) as Partial<YouTubeBounds>);
+  });
+  ipcMain.handle('youtube:close', () => closeYouTube());
+  ipcMain.handle('youtube:status', () => ({ ...youtubeState(), tizentube: tizenTubeStatus() }));
   ipcMain.handle(
     'watched:set',
     (_e, tmdbId: number, season: number, episode: number, watched: boolean) => {

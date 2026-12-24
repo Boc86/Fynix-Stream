@@ -8,7 +8,8 @@ export type IconName =
   | 'home'
   | 'search'
 | 'tv'
-  | 'film'
+| 'youtube'
+| 'film'
   | 'monitor'
   | 'settings'
   | 'play'
@@ -28,6 +29,12 @@ export type IconName =
   | 'chevron-right';
 
 const GLYPHS: Record<IconName, ReactNode> = {
+  youtube: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="4" />
+      <path d="m10 9.5 5 2.5-5 2.5z" />
+    </>
+  ),
   home: (
   <>
       <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

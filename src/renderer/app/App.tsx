@@ -12,6 +12,7 @@ import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
 import { LiveTV } from '@/views/LiveTV';
 import { ChannelManager } from '@/views/ChannelManager';
+import { YouTube } from '@/views/YouTube';
 import { NavBar } from '@/components/NavBar';
 
 const VIEWS: Record<string, ComponentType> = {
@@ -23,6 +24,7 @@ const VIEWS: Record<string, ComponentType> = {
   profiles: ProfilePicker,
   livetv: LiveTV,
   channels: ChannelManager,
+  youtube: YouTube,
 };
 
 export default function App() {
@@ -81,8 +83,8 @@ export default function App() {
     );
   }
   const View = VIEWS[top.view] ?? Home;
-  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'settings', 'detail']);
-  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'settings']);
+  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'youtube', 'settings', 'detail']);
+  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'youtube', 'settings']);
   let active = 'home';
   for (const e of stack) if (TAB_VIEWS.has(e.view)) active = e.view;
   return (

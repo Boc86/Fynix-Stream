@@ -980,6 +980,42 @@ kbd {
   flex: none;
   align-self: center;
 }
+.yt-view {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #000;
+}
+.yt-loading,
+.yt-error {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint, #9a9aa2);
+  background: #0b0b0d;
+}
+.yt-error strong {
+  display: block;
+  color: var(--text, #ececf1);
+}
+.yt-error span {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.yt-retry {
+  margin-top: 0.5rem;
+  padding: 0.5rem 1.25rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  cursor: pointer;
+}
 .live-error {
   position: absolute;
   inset: 0;
