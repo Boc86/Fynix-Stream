@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -6,6 +8,11 @@ import { MakerRpm } from '@electron-forge/maker-rpm';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
+
+const PROJ_ROOT = path.dirname(fileURLToPath(import.meta.url));
+const APP_ICON = path.join(PROJ_ROOT, 'build', 'icon.png');
+const APP_DESCRIPTION =
+  'Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube.';
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -21,16 +28,18 @@ const config: ForgeConfig = {
     new MakerSquirrel({}),
     new MakerZIP({}, ['darwin']),
     new MakerRpm({
-      icon: 'build/icon.png',
-      categories: ['Video'],
-      productDescription:
-        'Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube.',
+      options: {
+        icon: APP_ICON,
+        categories: ['Video'],
+        productDescription: APP_DESCRIPTION,
+      },
     }),
     new MakerDeb({
-      icon: 'build/icon.png',
-      categories: ['Video'],
-      productDescription:
-        'Fynix Stream — self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube.',
+      options: {
+        icon: APP_ICON,
+        categories: ['Video'],
+        productDescription: APP_DESCRIPTION,
+      },
     }),
   ],
   plugins: [
