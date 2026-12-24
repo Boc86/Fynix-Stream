@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { FocusProvider, getFocusRegistry } from '@/lib/focus';
 import { useRouter } from '@/app/router';
-import { getActiveProfile, getSetting, hasBackend, listProfiles } from '@/lib/api';
+import { getActiveProfile, getSetting, hasBackend, listProfiles, onYouTubeFocusBack } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import { Home } from '@/views/Home';
 import { Search } from '@/views/Search';
@@ -12,7 +12,6 @@ import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
 import { LiveTV } from '@/views/LiveTV';
 import { ChannelManager } from '@/views/ChannelManager';
-import { YouTube } from '@/views/YouTube';
 import { NavBar } from '@/components/NavBar';
 
 const VIEWS: Record<string, ComponentType> = {
@@ -24,7 +23,6 @@ const VIEWS: Record<string, ComponentType> = {
   profiles: ProfilePicker,
   livetv: LiveTV,
   channels: ChannelManager,
-  youtube: YouTube,
 };
 
 export default function App() {
@@ -38,6 +36,8 @@ export default function App() {
     const unsub = getFocusRegistry().subscribe((id) => {
       if (id === '__back__') pop();
     });
+    // Closing the YouTube window hands keyboard focus back to its nav item.
+    const unsubYt = onYouTubeFocusBack(() => getFocusRegistry().focus('nav-youtube'));
     // '/' pushes search (never on top of the player)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/') return;
@@ -49,6 +49,7 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => {
       unsub();
+      unsubYt();
       window.removeEventListener('keydown', onKey);
     };
   }, [pop]);
@@ -83,8 +84,8 @@ export default function App() {
     );
   }
   const View = VIEWS[top.view] ?? Home;
-  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'youtube', 'settings', 'detail']);
-  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'youtube', 'settings']);
+  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'settings', 'detail']);
+  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'settings']);
   let active = 'home';
   for (const e of stack) if (TAB_VIEWS.has(e.view)) active = e.view;
   return (
