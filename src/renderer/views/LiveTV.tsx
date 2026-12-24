@@ -267,7 +267,9 @@ export function LiveTV() {
     void (async () => {
       const src = await iptvStreamUrl(ch.id, ch.url);
       if (cancelled) return;
-      const isHls = /\.m3u8($|\?)/i.test(src) || /\.m3u8($|\?)/i.test(ch.url) || src.includes('/m3u8');
+      // Panels serve .m3u (no 8) manifests — match both; native <video> can't
+      // play either, so anything m3u* goes through hls.js.
+      const isHls = /\.m3u8?($|\?)/i.test(ch.url) || /\.m3u8?($|\?)/i.test(src);
       if (isHls && Hls.isSupported()) {
         const hls = new Hls({ lowLatencyMode: true, enableWorker: true });
         hlsRef.current = hls;

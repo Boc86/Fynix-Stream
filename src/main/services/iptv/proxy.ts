@@ -166,7 +166,8 @@ async function handle(
     const ct = up.headers.get('content-type') ?? '';
     const finalUrl = up.url || target;
     const isManifest =
-      up.ok && (/\.m3u8($|\?)/i.test(finalUrl) || /mpegurl|m3u/i.test(ct) || /m3u8/i.test(target));
+      up.ok &&
+      (/\.m3u8?($|\?)/i.test(finalUrl) || /mpegurl|m3u/i.test(ct) || /\.m3u8?($|\?)/i.test(target));
     if (isManifest) {
       const text = await up.text();
       // Only rewrite real manifests — error pages (404 HTML etc.) pass through
