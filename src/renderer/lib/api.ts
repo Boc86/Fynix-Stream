@@ -98,6 +98,13 @@ export interface EpisodeInfo {
 }
 export const tmdbSeasons = (tvId: number) => call<SeasonInfo[]>('tmdb:seasons', [], tvId);
 export const tmdbSeason = (tvId: number, season: number) => call<EpisodeInfo[]>('tmdb:season', [], tvId, season);
+export interface WatchedEpisode {
+  season: number;
+  episode: number;
+}
+export const watchedEpisodes = (tmdbId: number) => call<WatchedEpisode[]>('watched:list', [], tmdbId);
+export const setWatched = (tmdbId: number, season: number, episode: number, watched: boolean) =>
+  call<void>('watched:set', undefined, tmdbId, season, episode, watched);
 export const tmdbValidate = (k: string) =>
   call<{ valid: boolean; message: string }>('tmdb:validate', { valid: false, message: '' }, k);
 

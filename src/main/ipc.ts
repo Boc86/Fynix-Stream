@@ -1,7 +1,7 @@
 // Typed IPC registration (main process). Channel names are the contract with preload.
 
 import { app, ipcMain, type BrowserWindow } from 'electron';
-import { getSetting, setSetting } from './services/settings';
+import { getSetting, listWatchedEpisodes, setSetting, setWatchedEpisode } from './services/settings';
 import { getVylaStatus, resolveSources } from './services/vyla';
 import {
   hasMdblistKey,
@@ -69,6 +69,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('app:version', () => app.getVersion());
 
   ipcMain.handle('settings:get', (_e, key: string) => getSetting(key));
+  ipcMain.handle('watched:list', (_e, tmdbId: number) => listWatchedEpisodes(Number(tmdbId) || 0));
+  ipcMain.handle(
+    'watched:set',
+    (_e, tmdbId: number, season: number, episode: number, watched: boolean) => {
+      setWatchedEpisode(Number(tmdbId) || 0, Number(season) || 0, Number(episode) || 0, !!watched);
+    },
+  );
   ipcMain.handle('settings:set', (_e, key: string, value: string) => {
     if (!SETTINGS_ALLOWLIST.has(key)) throw new Error(`settings:set not allowed for "${key}"`);
     setSetting(key, value);

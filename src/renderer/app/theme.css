@@ -1369,6 +1369,31 @@ kbd {
   background: rgba(255, 255, 255, 0.06);
   flex: none;
 }
+.ep-thumb-wrap {
+  position: relative;
+  flex: none;
+}
+.ep-watched {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.ep-watched svg {
+  width: 13px;
+  height: 13px;
+}
+.ep-card.watched .ep-thumb {
+  opacity: 0.55;
+}
 .ep-info {
   display: flex;
   flex-direction: column;

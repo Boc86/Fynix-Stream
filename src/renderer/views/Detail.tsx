@@ -11,6 +11,7 @@ import {
   tmdbDetail,
   tmdbSeason,
   tmdbSeasons,
+  watchedEpisodes,
   type EpisodeInfo,
   type SeasonInfo,
 } from '@/lib/api';
@@ -47,6 +48,7 @@ export function Detail() {
   const [seasons, setSeasons] = useState<SeasonInfo[]>([]);
   const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
   const [epLoading, setEpLoading] = useState(false);
+  const [watched, setWatched] = useState<Set<string>>(new Set());
   const epoch = useProfileStore((s) => s.epoch);
 
   const scrobbledStart = useRef(false);
@@ -136,6 +138,18 @@ export function Detail() {
       live = false;
     };
   }, [isTv, tmdbId, season]);
+
+  // watched episodes (badges) — refetch when Detail becomes top again (player closed)
+  useEffect(() => {
+    if (!tmdbId) return;
+    let live = true;
+    void watchedEpisodes(tmdbId).then((rows) => {
+      if (live) setWatched(new Set(rows.map((r) => `${r.season}-${r.episode}`)));
+    });
+    return () => {
+      live = false;
+    };
+  }, [tmdbId, top]);
 
   // Background source pre-warm — no UI, no auto-play. Results feed Play/Resume
   // so playback starts instantly; the Player re-resolves on its own if this is
@@ -281,6 +295,7 @@ export function Detail() {
                     key={ep.episode}
                     ep={ep}
                     selected={episode === ep.episode}
+                    watched={watched.has(`${season}-${ep.episode}`)}
                     row={10 + i}
                     onSelect={() => setEpisode(ep.episode)}
                   />
@@ -329,11 +344,13 @@ function SeasonChip({
 function EpisodeCard({
   ep,
   selected,
+  watched,
   row,
   onSelect,
 }: {
   ep: EpisodeInfo;
   selected: boolean;
+  watched: boolean;
   row: number;
   onSelect: () => void;
 }) {
@@ -341,23 +358,30 @@ function EpisodeCard({
   return (
     <button
       ref={ref}
-      className={`ep-card${selected ? ' sel' : ''}`}
+      className={`ep-card${selected ? ' sel' : ''}${watched ? ' watched' : ''}`}
       data-testid={`ep-card-${ep.episode}`}
       onClick={onSelect}
     >
-      {ep.thumb ? (
-        <img
-          className="ep-thumb"
-          src={ep.thumb}
-          alt=""
-          loading="lazy"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
-        />
-      ) : (
-        <span className="ep-thumb ep-thumb-ph" />
-      )}
+      <span className="ep-thumb-wrap">
+        {ep.thumb ? (
+          <img
+            className="ep-thumb"
+            src={ep.thumb}
+            alt=""
+            loading="lazy"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+        ) : (
+          <span className="ep-thumb ep-thumb-ph" />
+        )}
+        {watched ? (
+          <span className="ep-watched" data-testid="ep-watched" title="Watched">
+            <Icon name="check" />
+          </span>
+        ) : null}
+      </span>
       <span className="ep-info">
         <span className="ep-title">
           E{ep.episode} · {ep.title}

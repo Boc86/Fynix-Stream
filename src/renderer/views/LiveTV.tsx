@@ -421,13 +421,18 @@ export function LiveTV() {
             spellCheck={false}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Escape' && filter === '') return;
-              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                // let the focus registry move between panes
+              if (e.key === 'Escape') {
+                if (filter) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setFilter('');
+                }
+                // empty → let it bubble to the global back handler
                 return;
               }
-              e.preventDefault();
+              e.stopPropagation();
+              // every other key (typing, backspace, caret) keeps native input
+              // behaviour — stopPropagation keeps list/global shortcuts out
             }}
           />
           <button

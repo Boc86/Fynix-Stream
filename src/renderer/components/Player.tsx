@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { useRouter } from '@/app/router';
-import { resolveSources, scrobble, setResumePoint } from '@/lib/api';
+import { resolveSources, scrobble, setResumePoint, setWatched } from '@/lib/api';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
 import type { StreamSource } from '@shared/types';
@@ -51,6 +51,7 @@ export function Player() {
   const overlayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startedRef = useRef(false);
+  const watchedMarked = useRef(false);
 
   const [sources, setSources] = useState<StreamSource[]>(params?.sources ?? []);
   const [idx, setIdx] = useState(params?.index ?? 0);
@@ -84,6 +85,14 @@ export function Player() {
     if (!v || !v.duration || !Number.isFinite(v.duration)) return 0;
     return Math.min(100, Math.round((v.currentTime / v.duration) * 100));
   }, []);
+
+  // TV episodes: mark watched once playback reaches 90% (or the video ends)
+  const markWatched = useCallback(() => {
+    if (watchedMarked.current || !params) return;
+    if (params.mediaType !== 'tv' || !params.tmdbId || !params.season || !params.episode) return;
+    watchedMarked.current = true;
+    void setWatched(params.tmdbId, params.season, params.episode, true);
+  }, [params]);
 
   const saveResumeLocal = useCallback(() => {
     if (!params) return;
@@ -213,7 +222,9 @@ export function Player() {
     const onTime = () => {
       setPosition(video.currentTime);
       if (Number.isFinite(video.duration)) setDuration(video.duration);
+      if (video.duration && video.currentTime / video.duration >= 0.9) markWatched();
     };
+    const onEnded = () => markWatched();
     const onPlay = () => setPlaying(true);
     const onPlaying = () => {
       setPlaying(true);
@@ -246,6 +257,7 @@ export function Player() {
     video.addEventListener('pause', onPause);
     video.addEventListener('loadedmetadata', onLoaded);
     video.addEventListener('error', onErr);
+    video.addEventListener('ended', onEnded);
     return () => {
       video.removeEventListener('timeupdate', onTime);
       video.removeEventListener('play', onPlay);
@@ -253,6 +265,7 @@ export function Player() {
       video.removeEventListener('pause', onPause);
       video.removeEventListener('loadedmetadata', onLoaded);
       video.removeEventListener('error', onErr);
+      video.removeEventListener('ended', onEnded);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params?.tmdbId, idx]);
