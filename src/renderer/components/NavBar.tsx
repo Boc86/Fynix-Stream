@@ -7,6 +7,7 @@ import { Icon, type IconName } from '@/components/ui/Icon';
 
 const TABS: { view: string; label: string; icon: IconName; action?: () => void }[] = [
   { view: 'home', label: 'Home', icon: 'home' },
+  { view: 'discovery', label: 'Discovery', icon: 'compass' },
   { view: 'livetv', label: 'Live TV', icon: 'tv' },
   // YouTube opens its own fullscreen window — no in-app screen, no navigation.
   { view: 'youtube', label: 'YouTube', icon: 'youtube', action: () => void youtubeOpen() },
@@ -98,17 +99,19 @@ export function NavBar({ active }: { active: string }) {
   return (
     <nav className="navbar" data-testid="navbar">
       <span className="navbar-brand">Fynix Stream</span>
-      {TABS.map((t, i) => (
-        <NavItem
-          key={t.view}
-          view={t.view}
-          label={t.label}
-          icon={t.icon}
-          col={i}
-          active={active === t.view}
-          onActivate={t.action ?? (() => nav(t.view))}
-        />
-      ))}
+      <div className="nav-pill">
+        {TABS.map((t, i) => (
+          <NavItem
+            key={t.view}
+            view={t.view}
+            label={t.label}
+            icon={t.icon}
+            col={i}
+            active={active === t.view}
+            onActivate={t.action ?? (() => nav(t.view))}
+          />
+        ))}
+      </div>
       <span className="navbar-spacer" />
       <div className="navbar-profile">
         <button

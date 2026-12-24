@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
 import { Hero } from '@/components/Hero';
-import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
-import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints, mdblistWatchlist } from '@/lib/api';
+import { Card, fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
+import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, tmdbTop10, profileResumePoints, mdblistWatchlist } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import type { HomeRow, MdbTitle, MdbDetail } from '@shared/types';
 
@@ -28,6 +28,7 @@ export function Home() {
   const [rows, setRows] = useState<HomeRow[]>([]);
   const [next, setNext] = useState<CardTarget[]>([]);
   const [watchlist, setWatchlist] = useState<CardTarget[]>([]);
+  const [top10, setTop10] = useState<CardTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
   const [featured, setFeatured] = useState<MdbTitle | null>(null);
@@ -42,13 +43,15 @@ export function Home() {
     }
     let live = true;
     void (async () => {
-      const [r, u, w] = await Promise.all([homeRows(), upNext(), mdblistWatchlist()]);
+      const [r, u, w, t10] = await Promise.all([homeRows(), upNext(), mdblistWatchlist(), tmdbTop10()]);
       if (!live) return;
       // MDBList empty/down → TMDB trending rows so Home is never blank
       const rows2 = r.some((x) => x.items.length > 0) ? r : await tmdbHome();
       if (!live) return;
       // My Watchlist: the user's MDBList watchlist (per profile)
       setWatchlist(w.map(fromMdbTitle));
+      // Top 10 Today: TMDB daily trending, movies + shows interleaved (ranked rail)
+      setTop10(t10.map(fromMdbTitle));
       // Continue Watching: MDBList upNext first, else local resume points
       const cwItems: CardTarget[] = u.map(fromUpNext);
       if (cwItems.length === 0) {
@@ -90,7 +93,7 @@ export function Home() {
   }
 
   const cw = next;
-  const hasContent = cw.length > 0 || watchlist.length > 0 || rows.some((r) => r.items.length > 0);
+  const hasContent = cw.length > 0 || watchlist.length > 0 || top10.length > 0 || rows.some((r) => r.items.length > 0);
 
   return (
     <main data-testid="home">
@@ -110,16 +113,34 @@ export function Home() {
       ) : (
         <>
           {featured ? <Hero featured={featured} detail={featuredDetail} /> : null}
-          <Row title="Continue Watching" items={cw} startRow={1} idPrefix="cw" />
+          {top10.length > 0 ? (
+            <section data-testid="top10-row">
+              <div className="row-title">Top 10 Today</div>
+              <div className="row">
+                {top10.map((t, i) => (
+                  <Card
+                    key={`t10-${t.mediaType}-${t.tmdbId}`}
+                    id={`top10-r1c${i}`}
+                    row={1}
+                    col={i}
+                    target={t}
+                    rank={i + 1}
+                    delay={Math.min(i * 45, 450)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+          <Row title="Continue Watching" items={cw} startRow={2} idPrefix="cw" />
           {watchlist.length > 0 ? (
-            <Row title="My Watchlist" items={watchlist} startRow={2} idPrefix="watchlist" />
+            <Row title="My Watchlist" items={watchlist} startRow={3} idPrefix="watchlist" />
           ) : null}
           {rows.map((row, i) => (
             <Row
               key={row.id}
               title={row.title}
               items={row.items.map(fromMdbTitle)}
-              startRow={i + 3}
+              startRow={i + 4}
               idPrefix={row.id}
             />
           ))}

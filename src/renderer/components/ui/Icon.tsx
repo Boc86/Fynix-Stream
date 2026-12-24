@@ -7,9 +7,14 @@ import type { ReactNode, SVGProps } from 'react';
 export type IconName =
   | 'home'
   | 'search'
-| 'tv'
-| 'youtube'
-| 'film'
+  | 'tv'
+  | 'youtube'
+  | 'film'
+  | 'compass'
+  | 'dice'
+  | 'funnel'
+  | 'calendar'
+  | 'chevron-down'
   | 'monitor'
   | 'settings'
   | 'play'
@@ -59,6 +64,32 @@ const GLYPHS: Record<IconName, ReactNode> = {
       <path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 7h5M17 17h5" />
     </>
   ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+    </>
+  ),
+  dice: (
+    <>
+      <rect width="12" height="12" x="2" y="10" rx="2" ry="2" />
+      <path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6" />
+      <path d="M6 18h.01" />
+      <path d="M10 14h.01" />
+      <path d="M15 6h.01" />
+      <path d="M18 9h.01" />
+    </>
+  ),
+  funnel: <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />,
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </>
+  ),
+  'chevron-down': <polyline points="6 9 12 15 18 9" />,
   monitor: (
     <>
       <rect x="2" y="3" width="20" height="14" rx="2" />

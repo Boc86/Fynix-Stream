@@ -24,7 +24,7 @@ import {
   setOauthNotifier,
   startDeviceLogin,
 } from './services/mdblist-oauth';
-import { hasTmdbKey, tmdbDetail, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, validateTmdbKey } from './services/tmdb';
+import { hasTmdbKey, tmdbDetail, tmdbDiscover, tmdbGenres, tmdbHomeRows, tmdbSearch, tmdbSeason, tmdbSeasons, tmdbTop10, validateTmdbKey } from './services/tmdb';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
   createProfile,
@@ -181,6 +181,34 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   );
   ipcMain.handle('tmdb:home', () => tmdbHomeRows());
   ipcMain.handle('tmdb:validate', (_e, k: string) => validateTmdbKey(String(k || '')));
+  ipcMain.handle('tmdb:discover', async (_e, opts: { mediaType?: string; genreId?: number | null; decade?: number | null; ratingMin?: number | null; sort?: string; page?: number }) => {
+    try {
+      return await tmdbDiscover({
+        mediaType: opts?.mediaType === 'tv' ? 'tv' : 'movie',
+        genreId: opts?.genreId ? Number(opts.genreId) : null,
+        decade: opts?.decade ? Number(opts.decade) : null,
+        ratingMin: opts?.ratingMin ? Number(opts.ratingMin) : null,
+        sort: opts?.sort === 'rating' || opts?.sort === 'newest' ? opts.sort : 'popularity',
+        page: opts?.page ? Number(opts.page) : 1,
+      });
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:genres', async (_e, mediaType: string) => {
+    try {
+      return await tmdbGenres(mediaType === 'tv' ? 'tv' : 'movie');
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle('tmdb:top10', async () => {
+    try {
+      return await tmdbTop10();
+    } catch {
+      return [];
+    }
+  });
   ipcMain.handle('mdblist:budget', () => mdblistBudget());
   ipcMain.handle('mdblist:search', (_e, q: string, mediaType: 'movie' | 'show') =>
     mdblistSearch(q, mediaType),

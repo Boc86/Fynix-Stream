@@ -5,6 +5,7 @@ import { getActiveProfile, getSetting, hasBackend, listProfiles, onYouTubeFocusB
 import { useProfileStore } from '@/app/profiles-store';
 import { Home } from '@/views/Home';
 import { Search } from '@/views/Search';
+import { Discovery } from '@/views/Discovery';
 import { Detail } from '@/views/Detail';
 import { Player } from '@/components/Player';
 import { Settings } from '@/views/Settings';
@@ -18,6 +19,7 @@ import { NavBar } from '@/components/NavBar';
 const VIEWS: Record<string, ComponentType> = {
   home: Home,
   search: Search,
+  discovery: Discovery,
   detail: Detail,
   player: Player,
   settings: Settings,
@@ -87,8 +89,8 @@ export default function App() {
     );
   }
   const View = VIEWS[top.view] ?? Home;
-  const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'settings', 'detail']);
-  const TAB_VIEWS = new Set(['home', 'livetv', 'settings']);
+  const NAV_VIEWS = new Set(['home', 'search', 'discovery', 'livetv', 'settings', 'detail']);
+  const TAB_VIEWS = new Set(['home', 'discovery', 'livetv', 'settings']);
   let active = 'home';
   for (const e of stack) if (TAB_VIEWS.has(e.view)) active = e.view;
   return (

@@ -1,6 +1,7 @@
 // Typed wrapper over window.fynix. Every call degrades gracefully when the
 // bridge is missing (plain-browser mode): empty results, never throws into UI.
 import type {
+  DiscoverOpts,
   FynixApi,
   HomeRow,
   MdbDetail,
@@ -9,6 +10,7 @@ import type {
   ResumePoint,
   ScrobblePayload,
   StreamSource,
+  TmdbGenre,
   UpNextItem,
   VylaStatus,
 } from '@shared/types';
@@ -82,6 +84,10 @@ export const tmdbSearch = (q: string, mediaType: 'movie' | 'tv') =>
 export const tmdbDetail = (mediaType: 'movie' | 'tv', tmdbId: number) =>
   call<MdbDetail | null>('tmdb:detail', null, mediaType, tmdbId);
 export const tmdbHome = () => call<HomeRow[]>('tmdb:home', []);
+// Discovery (7movies-style filter zone) + Top 10 rail
+export const tmdbDiscover = (opts: DiscoverOpts) => call<MdbTitle[]>('tmdb:discover', [], opts).catch(() => []);
+export const tmdbGenres = (mediaType: 'movie' | 'tv') => call<TmdbGenre[]>('tmdb:genres', [], mediaType).catch(() => []);
+export const tmdbTop10 = () => call<MdbTitle[]>('tmdb:top10', []).catch(() => []);
 export interface SeasonInfo {
   number: number;
   name: string;

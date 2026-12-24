@@ -37,12 +37,14 @@ export function Card({
   col,
   target,
   delay = 0,
+  rank,
 }: {
   id: string;
   row: number;
   col: number;
   target: CardTarget;
   delay?: number;
+  rank?: number;
 }) {
   const push = useRouter((s) => s.push);
   const open = useCallback(() => push('detail', target), [push, target]);
@@ -53,7 +55,7 @@ export function Card({
       className="card"
       data-testid={id}
       onClick={open}
-      aria-label={target.title}
+      aria-label={rank ? `#${rank} ${target.title}` : target.title}
       style={delay ? { animationDelay: `${delay}ms` } : undefined}
     >
       {target.poster ? (
@@ -69,6 +71,11 @@ export function Card({
       ) : (
         <span className="card-title-fallback">{target.title}</span>
       )}
+      {rank ? (
+        <span className="card-rank" aria-hidden="true">
+          {rank}
+        </span>
+      ) : null}
     </button>
   );
 }

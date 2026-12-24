@@ -49,6 +49,22 @@ export interface MdbDetail extends MdbTitle {
   runtime: number | null;
 }
 
+// ── Discovery (TMDB discover — filter chips + grid, 7movies-style) ──
+
+export interface DiscoverOpts {
+  mediaType: 'movie' | 'tv';
+  genreId?: number | null;
+  decade?: number | null; // e.g. 2020 → 2020-01-01..2029-12-31
+  ratingMin?: number | null; // vote_average.gte
+  sort?: 'popularity' | 'rating' | 'newest';
+  page?: number;
+}
+
+export interface TmdbGenre {
+  id: number;
+  name: string;
+}
+
 export interface UpNextItem {
   tmdbId: number;
   title: string;

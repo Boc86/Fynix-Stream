@@ -4,7 +4,7 @@
 // classic v3 key -> ?api_key=*** Auth prefix is assembled from char codes
 // (literal auth-header patterns keep getting mangled by edit pipelines).
 import { getSetting } from './settings';
-import type { HomeRow, MdbDetail, MdbTitle } from '../../shared/types';
+import type { DiscoverOpts, HomeRow, MdbDetail, MdbTitle, TmdbGenre } from '../../shared/types';
 
 const BASE = 'https://api.themoviedb.org/3';
 const IMG_POSTER = 'https://image.tmdb.org/t/p/w500';
@@ -272,4 +272,69 @@ export async function tmdbHomeRows(): Promise<HomeRow[]> {
     ),
   );
   return settled.flatMap((r) => (r.status === 'fulfilled' && r.value.items.length ? [r.value] : []));
+}
+
+// ── Discovery (7movies-style filter zone) ──
+
+const TTL_GENRES = 7 * 24 * 60 * 60 * 1000;
+
+export async function tmdbGenres(mediaType: 'movie' | 'tv'): Promise<TmdbGenre[]> {
+  if (!hasTmdbKey()) return [];
+  return cached(`genres:${mediaType}`, TTL_GENRES, async () => {
+    const data = await tmdbFetch<{ genres?: TmdbGenre[] }>(`/genre/${mediaType}/list`);
+    return data.genres ?? [];
+  });
+}
+
+export async function tmdbDiscover(opts: DiscoverOpts): Promise<MdbTitle[]> {
+  if (!hasTmdbKey()) return [];
+  const p = new URLSearchParams();
+  p.set('include_adult', 'false');
+  if (opts.genreId) p.set('with_genres', String(opts.genreId));
+  if (opts.ratingMin) p.set('vote_average.gte', String(opts.ratingMin));
+  if (opts.decade) {
+    const dateKey = opts.mediaType === 'movie' ? 'primary_release_date' : 'first_air_date';
+    p.set(`${dateKey}.gte`, `${opts.decade}-01-01`);
+    p.set(`${dateKey}.lte`, `${opts.decade + 9}-12-31`);
+  }
+  switch (opts.sort ?? 'popularity') {
+    case 'rating':
+      p.set('sort_by', 'vote_average.desc');
+      p.set('vote_count.gte', '300'); // small samples with a high average are noise
+      break;
+    case 'newest':
+      p.set(
+        'sort_by',
+        opts.mediaType === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc',
+      );
+      break;
+    default:
+      p.set('sort_by', 'popularity.desc');
+  }
+  p.set('page', String(opts.page ?? 1));
+  const qs = p.toString();
+  return cached(`discover:${qs}`, TTL_HOME, async () => {
+    const data = await tmdbFetch<{ results?: TmdbListItem[] }>(`/discover/${opts.mediaType}?${qs}`);
+    return (data.results ?? []).slice(0, 24).map((r) => toTitle(r, opts.mediaType));
+  });
+}
+
+/** "Top 10 today" rail — TMDB daily trending, movies and shows interleaved. */
+export async function tmdbTop10(): Promise<MdbTitle[]> {
+  if (!hasTmdbKey()) return [];
+  return cached('top10:day', TTL_HOME, async () => {
+    const [m, t] = await Promise.allSettled([
+      tmdbFetch<{ results?: TmdbListItem[] }>('/trending/movie/day'),
+      tmdbFetch<{ results?: TmdbListItem[] }>('/trending/tv/day'),
+    ]);
+    const movies =
+      m.status === 'fulfilled' ? (m.value.results ?? []).map((r) => toTitle(r, 'movie')) : [];
+    const tv = t.status === 'fulfilled' ? (t.value.results ?? []).map((r) => toTitle(r, 'tv')) : [];
+    const out: MdbTitle[] = [];
+    for (let i = 0; out.length < 10 && (i < movies.length || i < tv.length); i++) {
+      if (movies[i]) out.push(movies[i]);
+      if (tv[i] && out.length < 10) out.push(tv[i]);
+    }
+    return out;
+  });
 }
