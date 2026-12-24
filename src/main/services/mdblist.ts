@@ -500,6 +500,19 @@ export async function mdblistHomeRows(): Promise<HomeRow[]> {
 
 export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
 
+/** The user's MDBList watchlist (titles they flagged to watch) — powers the
+ *  Home "My Watchlist" row. Per-profile by construction (auth + cache key). */
+export async function mdblistWatchlist(): Promise<MdbTitle[]> {
+  const { data } = await cachedStale(ukey('watchlist'), 15 * 60_000, () =>
+    mdblistApi<{ movies?: unknown[]; shows?: unknown[] }>('/watchlist/items?limit=30&append_to_response=poster'),
+  );
+  if (!data) return [];
+  return [
+    ...(data.movies ?? []).map((m) => mapSearchItem(m, 'movie')),
+    ...(data.shows ?? []).map((s) => mapSearchItem(s, 'show')),
+  ].filter((t): t is MdbTitle => t !== null);
+}
+
 export async function mdblistWatchedEpisodes(): Promise<MdbWatchedEpisode[]> {
   const { data } = await cachedStale(ukey('watched-episodes'), 15 * 60_000, () =>
     mdblistApi<{

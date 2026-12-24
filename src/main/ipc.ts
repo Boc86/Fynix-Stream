@@ -13,6 +13,7 @@ import {
   mdblistSearch,
   mdblistUpNext,
   mdblistWatchedEpisodes,
+  mdblistWatchlist,
   setMdblistKey,
 } from './services/mdblist';
 import {
@@ -92,6 +93,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       return await mdblistWatchedEpisodes();
     } catch {
       return []; // not connected / budget / offline — renderer falls back to local-only badges
+    }
+  });
+  ipcMain.handle('mdblist:watchlist', async () => {
+    try {
+      return await mdblistWatchlist();
+    } catch {
+      return []; // not connected / no watchlist — Home just hides the row
     }
   });
   // YouTube runs in its own fullscreen window (TizenTube-injected

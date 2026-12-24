@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Row } from '@/components/Row';
 import { Hero } from '@/components/Hero';
 import { fromMdbTitle, fromUpNext, type CardTarget } from '@/components/Card';
-import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints } from '@/lib/api';
+import { hasBackend, homeRows, upNext, tmdbHome, tmdbDetail, profileResumePoints, mdblistWatchlist } from '@/lib/api';
 import { useProfileStore } from '@/app/profiles-store';
 import type { HomeRow, MdbTitle, MdbDetail } from '@shared/types';
 
@@ -27,6 +27,7 @@ function SkeletonRow({ title, count, startRow }: { title: string; count: number;
 export function Home() {
   const [rows, setRows] = useState<HomeRow[]>([]);
   const [next, setNext] = useState<CardTarget[]>([]);
+  const [watchlist, setWatchlist] = useState<CardTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [backend, setBackend] = useState(true);
   const [featured, setFeatured] = useState<MdbTitle | null>(null);
@@ -41,11 +42,13 @@ export function Home() {
     }
     let live = true;
     void (async () => {
-      const [r, u] = await Promise.all([homeRows(), upNext()]);
+      const [r, u, w] = await Promise.all([homeRows(), upNext(), mdblistWatchlist()]);
       if (!live) return;
       // MDBList empty/down → TMDB trending rows so Home is never blank
       const rows2 = r.some((x) => x.items.length > 0) ? r : await tmdbHome();
       if (!live) return;
+      // My Watchlist: the user's MDBList watchlist (per profile)
+      setWatchlist(w.map(fromMdbTitle));
       // Continue Watching: MDBList upNext first, else local resume points
       const cwItems: CardTarget[] = u.map(fromUpNext);
       if (cwItems.length === 0) {
@@ -87,7 +90,7 @@ export function Home() {
   }
 
   const cw = next;
-  const hasContent = cw.length > 0 || rows.some((r) => r.items.length > 0);
+  const hasContent = cw.length > 0 || watchlist.length > 0 || rows.some((r) => r.items.length > 0);
 
   return (
     <main data-testid="home">
@@ -108,12 +111,15 @@ export function Home() {
         <>
           {featured ? <Hero featured={featured} detail={featuredDetail} /> : null}
           <Row title="Continue Watching" items={cw} startRow={1} idPrefix="cw" />
+          {watchlist.length > 0 ? (
+            <Row title="My Watchlist" items={watchlist} startRow={2} idPrefix="watchlist" />
+          ) : null}
           {rows.map((row, i) => (
             <Row
               key={row.id}
               title={row.title}
               items={row.items.map(fromMdbTitle)}
-              startRow={i + 2}
+              startRow={i + 3}
               idPrefix={row.id}
             />
           ))}

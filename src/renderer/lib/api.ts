@@ -109,6 +109,7 @@ export const iptvProbe = (items: Array<{ id: number; url: string }>) =>
 export type MdbWatchedEpisode = { tmdbId: number; season: number; episode: number };
 export const mdblistWatchedEpisodes = () =>
   call<MdbWatchedEpisode[]>('mdblist:watchedEpisodes', []).catch(() => []);
+export const mdblistWatchlist = () => call<MdbTitle[]>('mdblist:watchlist', []).catch(() => []);
 
 export type YouTubeState = { state: 'closed' | 'loading' | 'ready' | 'error'; detail?: string };
 export const youtubeOpen = () => call<void>('youtube:open', undefined);
