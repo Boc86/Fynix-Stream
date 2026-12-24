@@ -67,6 +67,10 @@ const SETTINGS_ALLOWLIST = new Set([
   'livetvHidden',
   'livetvOrder',
   'autoplayNext',
+  'shortcut.select',
+  'shortcut.back',
+  'shortcut.home',
+  'shortcut.search',
 ]);
 
 export function registerIpc(getWindow: () => BrowserWindow | null): void {
