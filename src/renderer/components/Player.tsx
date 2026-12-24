@@ -435,13 +435,14 @@ export function Player() {
     [saveResumeLocal, sources, showToast],
   );
 
-  // ── OSD model (7movies-style: sectioned option list) ──
-  type OsdItem =
-    | { kind: 'header'; label: string }
-    | { kind: 'option'; section: string; label: string; active: boolean; onPick: () => void };
+  // ── OSD model (TV-style: compact section menu + flyout dropdowns) ──
+  type OsdOption = { label: string; active: boolean; onPick: () => void };
+  type OsdSection = { id: string; label: string; value: string; options: OsdOption[] };
 
-  const osdItems = useMemo<OsdItem[]>(() => {
-    const items: OsdItem[] = [];
+  const [osdSection, setOsdSection] = useState<string | null>(null); // open flyout id
+  const [flySel, setFlySel] = useState(0); // selection inside the open flyout
+
+  const osdSections = useMemo<OsdSection[]>(() => {
     // AUDIO — Vyla source labels that identify audio variants (dub/sub/language).
     // Vyla has no separate audio-track API; dub/sub variants arrive as sources.
     const audioOpts = sources
@@ -449,99 +450,82 @@ export function Player() {
       .filter(({ s }) =>
         /dub|sub\b|eng|multi|latino|jpn|japan|espa|spanish|ital|french|german|audio/i.test(s.label),
       );
-    items.push({ kind: 'header', label: 'Audio' });
-    if (audioOpts.length) {
-      for (const { s, i } of audioOpts)
-        items.push({
-          kind: 'option',
-          section: 'audio',
-          label: s.label,
-          active: i === idx,
-          onPick: () => switchSource(i),
-        });
-    } else {
-      items.push({
-        kind: 'option',
-        section: 'audio',
-        label: 'Default (source audio)',
-        active: true,
-        onPick: () => {},
-      });
-    }
+    const audioOptions: OsdOption[] = audioOpts.length
+      ? audioOpts.map(({ s, i }) => ({ label: s.label, active: i === idx, onPick: () => switchSource(i) }))
+      : [{ label: 'Default (source audio)', active: true, onPick: () => {} }];
     // SUBTITLES — from Vyla
-    items.push({ kind: 'header', label: 'Subtitles' });
-    items.push({
-      kind: 'option',
-      section: 'subs',
-      label: 'Off',
-      active: subIdx === -1,
-      onPick: () => void selectSub(-1),
-    });
-    subs.forEach((s, i) =>
-      items.push({
-        kind: 'option',
-        section: 'subs',
-        label: s.label,
-        active: subIdx === i,
-        onPick: () => void selectSub(i),
-      }),
-    );
-    // SOURCES — every resolved Vyla source
-    items.push({ kind: 'header', label: 'Sources' });
-    sources.forEach((s, i) =>
-      items.push({
-        kind: 'option',
-        section: 'sources',
-        label: s.label,
-        active: i === idx,
-        onPick: () => switchSource(i),
-      }),
-    );
-    // ASPECT RATIO
-    items.push({ kind: 'header', label: 'Aspect ratio' });
-    const aspects: [string, string][] = [
-      ['default', 'Default'],
-      ['fill', 'Fill'],
-      ['16x9', '16:9'],
-      ['4x3', '4:3'],
+    const subOptions: OsdOption[] = [
+      { label: 'Off', active: subIdx === -1, onPick: () => void selectSub(-1) },
+      ...subs.map((s, i) => ({ label: s.label, active: subIdx === i, onPick: () => void selectSub(i) })),
     ];
-    for (const [k, label] of aspects)
-      items.push({
-        kind: 'option',
-        section: 'aspect',
-        label,
-        active: aspect === k,
-        onPick: () => setAspect(k),
-      });
-    return items;
+    // SOURCES — every resolved Vyla source
+    const sourceOptions: OsdOption[] = sources.map((s, i) => ({
+      label: s.label,
+      active: i === idx,
+      onPick: () => switchSource(i),
+    }));
+    // ASPECT RATIO
+    const aspectOptions: OsdOption[] = (
+      [
+        ['default', 'Default'],
+        ['fill', 'Fill'],
+        ['16x9', '16:9'],
+        ['4x3', '4:3'],
+      ] as [string, string][]
+    ).map(([k, label]) => ({ label, active: aspect === k, onPick: () => setAspect(k) }));
+    const valueOf = (opts: OsdOption[]) => opts.find((o) => o.active)?.label ?? '—';
+    return [
+      { id: 'audio', label: 'Audio', value: valueOf(audioOptions), options: audioOptions },
+      { id: 'subs', label: 'Subtitles', value: valueOf(subOptions), options: subOptions },
+      { id: 'sources', label: 'Sources', value: valueOf(sourceOptions), options: sourceOptions },
+      { id: 'aspect', label: 'Aspect ratio', value: valueOf(aspectOptions), options: aspectOptions },
+    ];
   }, [sources, idx, subs, subIdx, aspect, switchSource, selectSub]);
 
-  /** Flat list of selectable option indices (headers skipped) for D-pad nav. */
-  const osdOptionIdxs = useMemo(
-    () => osdItems.map((it, i) => (it.kind === 'option' ? i : -1)).filter((i) => i >= 0),
-    [osdItems],
-  );
+  const openSection = osdSection ? (osdSections.find((s) => s.id === osdSection) ?? null) : null;
 
+  /** D-pad navigation: menu rows when the flyout is closed, options when open. */
   const moveOsdSel = useCallback(
     (delta: number) => {
-      setOsdSel((s) => {
-        const n = osdOptionIdxs.length;
-        if (!n) return 0;
-        return (s + delta + n) % n;
-      });
+      if (osdSection) {
+        const sec = osdSections.find((s) => s.id === osdSection);
+        const n = sec?.options.length ?? 0;
+        if (!n) return;
+        setFlySel((s) => (s + delta + n) % n);
+      } else {
+        setOsdSel((s) => (s + delta + osdSections.length) % osdSections.length);
+      }
     },
-    [osdOptionIdxs.length],
+    [osdSection, osdSections],
   );
 
+  /** Enter/OK: open the highlighted section, or apply the highlighted option. */
   const pickOsd = useCallback(() => {
-    const i = osdOptionIdxs[osdSel];
-    if (i == null) return;
-    const it = osdItems[i];
-    if (it.kind === 'option') it.onPick();
-  }, [osdOptionIdxs, osdSel, osdItems]);
+    if (osdSection) {
+      const sec = osdSections.find((s) => s.id === osdSection);
+      sec?.options[flySel]?.onPick();
+      setOsdSection(null); // apply → back to the menu
+      return;
+    }
+    const sec = osdSections[osdSel];
+    if (!sec) return;
+    setOsdSection(sec.id);
+    setFlySel(Math.max(0, sec.options.findIndex((o) => o.active)));
+  }, [osdSection, osdSections, osdSel, flySel]);
+
+  /** Back/Escape: close the flyout first, then the whole OSD. */
+  const osdBack = useCallback(() => {
+    if (osdSection) {
+      setOsdSection(null);
+      return;
+    }
+    setOsdOpen(false);
+    showOverlay();
+  }, [osdSection, showOverlay]);
 
   const openOsd = useCallback(() => {
     setOsdSel(0);
+    setOsdSection(null);
     setOsdOpen(true);
     showOverlay();
   }, [showOverlay]);
@@ -581,17 +565,18 @@ export function Player() {
             return;
           case 'Enter':
           case 'MediaPlayPause':
+          case 'ArrowRight':
             e.preventDefault();
             e.stopPropagation();
-            pickOsd();
+            pickOsd(); // open section / apply option — never seek while the OSD is up
             return;
+          case 'ArrowLeft':
           case 'Menu':
           case 'ContextMenuItem':
           case 'Escape':
             e.preventDefault();
             e.stopPropagation();
-            setOsdOpen(false);
-            showOverlay();
+            osdBack(); // flyout → menu → close
             return;
           case ' ':
             e.preventDefault();
@@ -604,6 +589,10 @@ export function Player() {
         }
       }
       switch (e.key) {
+        case 'Enter':
+          e.preventDefault();
+          openOsd(); // OK/Enter surfaces the OSD; keys then navigate it
+          break;
         case ' ':
         case 'MediaPlayPause':
           e.preventDefault();
@@ -657,7 +646,7 @@ export function Player() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [togglePlay, seek, showOverlay, osdOpen, moveOsdSel, pickOsd, openOsd]);
+  }, [togglePlay, seek, showOverlay, osdOpen, moveOsdSel, pickOsd, osdBack, openOsd]);
 
   useEffect(() => {
     showOverlay(); // initial 4 s visible
@@ -718,29 +707,46 @@ export function Player() {
       </div>
       {osdOpen ? (
         <div className="osd" data-testid="osd">
-          {osdItems.map((it, i) =>
-            it.kind === 'header' ? (
-              <div className="osd-header" key={`h-${i}`}>
-                {it.label}
-              </div>
-            ) : (
-              <button
-                key={`o-${i}`}
-                className={`osd-option${it.active ? ' active' : ''}${
-                  osdOptionIdxs[osdSel] === i ? ' sel' : ''
-                }`}
-                data-testid={`osd-opt-${it.section}`}
-                onClick={() => {
-                  const pos = osdOptionIdxs.indexOf(i);
-                  if (pos >= 0) setOsdSel(pos);
-                  it.onPick();
-                }}
-              >
-                {it.active ? <Icon name="check" /> : <span className="osd-dot" />}
-                <span className="osd-label">{it.label}</span>
-              </button>
-            ),
-          )}
+          {osdSections.map((sec, i) => (
+            <button
+              key={sec.id}
+              className={`osd-section${i === osdSel && !osdSection ? ' sel' : ''}${
+                osdSection === sec.id ? ' open' : ''
+              }`}
+              data-testid={`osd-sec-${sec.id}`}
+              onClick={() => {
+                setOsdSel(i);
+                setOsdSection(sec.id);
+                setFlySel(Math.max(0, sec.options.findIndex((o) => o.active)));
+              }}
+            >
+              <span className="osd-section-label">{sec.label}</span>
+              <span className="osd-section-value">{sec.value}</span>
+              <Icon name="chevron-right" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {osdOpen && openSection ? (
+        <div className="osd-flyout" data-testid="osd-flyout">
+          <div className="osd-flyout-header">
+            <Icon name="chevron-left" /> {openSection.label}
+          </div>
+          {openSection.options.map((opt, i) => (
+            <button
+              key={`${openSection.id}-${i}`}
+              className={`osd-option${opt.active ? ' active' : ''}${flySel === i ? ' sel' : ''}`}
+              data-testid={`osd-opt-${openSection.id}`}
+              onClick={() => {
+                setFlySel(i);
+                opt.onPick();
+                setOsdSection(null);
+              }}
+            >
+              {opt.active ? <Icon name="check" /> : <span className="osd-dot" />}
+              <span className="osd-label">{opt.label}</span>
+            </button>
+          ))}
         </div>
       ) : null}
       <Toast message={toast} />

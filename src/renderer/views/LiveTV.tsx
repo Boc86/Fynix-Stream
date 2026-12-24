@@ -516,18 +516,10 @@ export function LiveTV() {
             spellCheck={false}
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                if (filter) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setFilter('');
-                }
-                // empty → let it bubble to the global back handler
-                return;
-              }
-              e.stopPropagation();
-              // every other key (typing, backspace, caret) keeps native input
-              // behaviour — stopPropagation keeps list/global shortcuts out
+              // Escape clears the filter first; a second Escape leaves Live TV.
+              // Everything else bubbles to the global input-aware handler:
+              // arrows move focus out, Enter blurs, Backspace/Delete edit natively.
+              if (e.key === 'Escape' && filter) setFilter('');
             }}
           />
           <button

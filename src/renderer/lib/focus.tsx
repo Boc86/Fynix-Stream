@@ -49,11 +49,14 @@ class Registry {
   }
 
   /** Focus the top-left CONTENT item (row >= 0). Nav (row -1) is never the
-   *  default target — it is one Up away, exactly as it appears on screen. */
-  private focusFirstContent() {
+   *  default target — it is one Up away, exactly as it appears on screen.
+   *  `exclude` skips one element (blurInput passes the input it just left so
+   *  a search box that IS the top-left content item doesn't re-capture focus). */
+  private focusFirstContent(exclude?: HTMLElement | null) {
     let best: { id: string; row: number; col: number } | null = null;
     for (const [id, e] of this.items) {
       if (e.pos.row < 0) continue;
+      if (exclude && e.el === exclude) continue;
       if (
         !best ||
         e.pos.row < best.row ||
@@ -106,8 +109,11 @@ class Registry {
    *  box is never a keyboard trap. */
   blurInput() {
     const ae = typeof document !== 'undefined' ? document.activeElement : null;
-    if (ae instanceof HTMLElement) ae.blur();
-    this.focusFirstContent();
+    if (!(ae instanceof HTMLElement)) return;
+    ae.blur();
+    // Don't re-focus the input we just left — a search box that is itself the
+    // top-left content item would otherwise immediately re-capture focus.
+    this.focusFirstContent(ae);
   }
 
   /** If the DOM-focused element is a registered item, make it the logical focus

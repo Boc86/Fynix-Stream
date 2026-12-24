@@ -67,11 +67,6 @@ export function Search() {
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            // empty + Escape → global back(); otherwise keep keys in the input
-            if (e.key === 'Escape' && q === '') return;
-            e.stopPropagation();
-          }}
         />
         <button
           ref={movieRef}
