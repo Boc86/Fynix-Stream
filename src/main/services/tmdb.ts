@@ -368,7 +368,7 @@ export async function tmdbCategories(): Promise<HomeRow[]> {
     { id: 'cat-theaters', title: 'In Theaters', path: '/movie/now_playing', mediaType: 'movie' },
     { id: 'cat-coming-soon', title: 'Coming Soon', path: '/movie/upcoming', mediaType: 'movie' },
     { id: 'cat-top-tv', title: 'Top Rated TV Shows', path: '/tv/top_rated', mediaType: 'tv' },
-    { id: 'cat-popular-movies', title: 'Popular Movies', path: '/movie/popular', mediaType: 'movie' },
+    { id: 'cat-airing', title: 'Currently Airing', path: '/tv/on_the_air', mediaType: 'tv' },
   ];
   const settled = await Promise.allSettled(
     specs.map((s) =>

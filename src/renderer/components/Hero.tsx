@@ -72,6 +72,8 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
     let live = true;
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    // NOTE: cache-bust the query — the display <img> already cached this URL
+    // without CORS, and Chrome would fail the CORS check on the cached copy
     img.onload = () => {
       if (!live) return;
       try {
@@ -107,7 +109,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
         // tainted canvas (offline / CORS) — keep the previous tint
       }
     };
-    img.src = url;
+    img.src = url.includes('?') ? `${url}&tint=1` : `${url}?tint=1`;
     return () => {
       live = false;
     };
