@@ -1,5 +1,6 @@
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from '@/app/router';
-import { useFocusItem } from '@/lib/focus';
+import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import { useProfileStore } from '@/app/profiles-store';
 import { youtubeOpen } from '@/lib/api';
 import { Icon, type IconName } from '@/components/ui/Icon';
@@ -9,7 +10,6 @@ const TABS: { view: string; label: string; icon: IconName; action?: () => void }
   { view: 'livetv', label: 'Live TV', icon: 'tv' },
   // YouTube opens its own fullscreen window — no in-app screen, no navigation.
   { view: 'youtube', label: 'YouTube', icon: 'youtube', action: () => void youtubeOpen() },
-  { view: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 function NavItem({
@@ -44,12 +44,56 @@ function NavItem({
 /**
  * Persistent top navigation — the fix for "search unreachable on a remote".
  * Rendered for all browsing views (not player/profiles/onboarding). Items live
- * at focus row -1 so D-pad up from any content reaches them.
+ * at focus row -1 so D-pad up from any content reaches them. The profile avatar
+ * opens a small menu (Change user / Settings) instead of navigating directly.
  */
 export function NavBar({ active }: { active: string }) {
   const nav = useRouter((s) => s.navigate);
   const profile = useProfileStore((s) => s.profile);
-  const avatarRef = useFocusItem('nav-profile', { row: -1, col: TABS.length }, () => nav('profiles'));
+  const [menuOpen, setMenuOpen] = useState(false);
+  const toggleMenu = useCallback(() => setMenuOpen((o) => !o), []);
+  const avatarRef = useFocusItem('nav-profile', { row: -1, col: TABS.length }, toggleMenu);
+  const menuUserRef = useFocusItem(
+    'nav-menu-user',
+    { row: 0, col: TABS.length },
+    () => {
+      setMenuOpen(false);
+      nav('profiles');
+    },
+  );
+  const menuSettingsRef = useFocusItem(
+    'nav-menu-settings',
+    { row: 1, col: TABS.length },
+    () => {
+      setMenuOpen(false);
+      nav('settings');
+    },
+  );
+
+  // Opening the menu drops focus onto its first item; Escape/Backspace closes it
+  // (the registry's back notification also reaches the router — a no-op on
+  // single-level stacks).
+  useEffect(() => {
+    if (!menuOpen) return;
+    getFocusRegistry().focus('nav-menu-user');
+    return getFocusRegistry().subscribe((id) => {
+      if (id === '__back__') setMenuOpen(false);
+    });
+  }, [menuOpen]);
+
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    getFocusRegistry().focus('nav-profile');
+  }, []);
+
+  const pick = useCallback(
+    (view: string) => {
+      setMenuOpen(false);
+      nav(view);
+    },
+    [nav],
+  );
+
   const initial = (profile?.name?.[0] ?? '?').toUpperCase();
   return (
     <nav className="navbar" data-testid="navbar">
@@ -66,16 +110,44 @@ export function NavBar({ active }: { active: string }) {
         />
       ))}
       <span className="navbar-spacer" />
-      <button
-        ref={avatarRef}
-        className="navbar-avatar"
-        data-testid="nav-profile"
-        style={profile?.color ? { background: profile.color } : undefined}
-        onClick={() => nav('profiles')}
-        aria-label="Switch profile"
-      >
-        {initial}
-      </button>
+      <div className="navbar-profile">
+        <button
+          ref={avatarRef}
+          className="navbar-avatar"
+          data-testid="nav-profile"
+          style={profile?.color ? { background: profile.color } : undefined}
+          onClick={toggleMenu}
+          aria-label="Profile menu"
+          aria-expanded={menuOpen}
+        >
+          {initial}
+        </button>
+        {menuOpen ? (
+          <>
+            <div className="navbar-menu-backdrop" data-testid="nav-menu-backdrop" onClick={closeMenu} />
+            <div className="profile-menu" data-testid="profile-menu" role="menu">
+              <button
+                ref={menuUserRef}
+                className="profile-menu-item"
+                data-testid="nav-menu-user"
+                role="menuitem"
+                onClick={() => pick('profiles')}
+              >
+                <Icon name="user" /> Change user
+              </button>
+              <button
+                ref={menuSettingsRef}
+                className="profile-menu-item"
+                data-testid="nav-menu-settings"
+                role="menuitem"
+                onClick={() => pick('settings')}
+              >
+                <Icon name="settings" /> Settings
+              </button>
+            </div>
+          </>
+        ) : null}
+      </div>
     </nav>
   );
 }
