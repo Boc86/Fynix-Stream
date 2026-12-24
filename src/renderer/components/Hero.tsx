@@ -24,7 +24,15 @@ const slideBackdrop = (s: HeroSlide): string | null =>
  * once, browser-cached) and rotate via an opacity crossfade — changing slide
  * never re-fetches art. The tint samples those same CORS-clean elements, so
  * no extra image request is made either.
+ *
+ * The `?hero=1` suffix gives the carousel its OWN cache entries: the plain
+ * URLs are also loaded CORS-free elsewhere (cards), and Chrome's persisted
+ * cache would otherwise fail the crossOrigin check against those entries
+ * ("No ACAO header" — the cache poisoning that broke hero art + tint).
  */
+const HERO_CACHE_KEY = '?hero=1';
+const heroSrc = (url: string): string =>
+  url.includes('?') ? `${url}&hero=1` : `${url}${HERO_CACHE_KEY}`;
 export function Hero({ slides }: { slides: HeroSlide[] }) {
   const push = useRouter((s) => s.push);
   const [idx, setIdx] = useState(0);
@@ -156,7 +164,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
               else bgRefs.current.delete(bd);
             }}
             className={`hero-bg stacked${i === activeIdx ? ' active' : ''}`}
-            src={bd}
+            src={heroSrc(bd)}
             alt=""
             crossOrigin="anonymous"
             data-testid="hero-bg"
