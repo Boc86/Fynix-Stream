@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Icon } from '@/components/ui/Icon';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import {
+  epgNowNext,
   iptvChannels,
   iptvChannel,
   iptvFavorites,
@@ -11,6 +12,8 @@ import {
   iptvNeighbor,
   iptvStatus,
   iptvToggleFavorite,
+  type EpgNowNext,
+  type EpgProgramme,
   type IptvChannelRow,
   type IptvGroup,
 } from '@/lib/api';
@@ -19,6 +22,19 @@ const ROW_H = 56;
 const PAGE = 2000; // catalog caps queries; windowed rendering handles the rest
 const DEBOUNCE_MS = 250;
 const MAX_RETRIES = 3;
+
+/** % progress through a programme, clamped to 0-100. */
+function progPct(p: EpgProgramme): number {
+  const total = Math.max(1, p.stop - p.start);
+  return Math.min(100, Math.max(0, ((Date.now() / 1000 - p.start) / total) * 100));
+}
+/** Human remaining time, e.g. "1h 12m" / "8m". */
+function fmtRemain(stop: number): string {
+  const s = Math.max(0, Math.round(stop - Date.now() / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
 
 function GroupItem({
   group,
@@ -67,6 +83,10 @@ export function LiveTV() {
   const [live, setLive] = useState<IptvChannelRow | null>(null);
   const [liveBar, setLiveBar] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [epg, setEpg] = useState<Map<number, EpgNowNext>>(() => new Map());
+  const [liveProg, setLiveProg] = useState<{ now: EpgProgramme | null; next: EpgProgramme | null } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [attachTick, setAttachTick] = useState(0);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -81,6 +101,52 @@ export function LiveTV() {
     void iptvStatus().then(setStatus);
     void iptvFavorites().then((f) => setFavs(new Set(f)));
   }, []);
+
+  // EPG now/next for the current catalog (chunked IPC; re-polls while open).
+  // EPG is optional — if the guide hasn't downloaded yet, rows just show no info.
+  useEffect(() => {
+    if (channels.length === 0) return;
+    let cancelled = false;
+    const ids = channels.map((c) => c.id);
+    const loadEpg = async () => {
+      const out = new Map<number, EpgNowNext>();
+      for (let i = 0; i < ids.length; i += 500) {
+        try {
+          const rows = await epgNowNext(ids.slice(i, i + 500));
+          for (const r of rows) out.set(r.channelId, r);
+        } catch {
+          /* ignore — EPG is best-effort */
+        }
+      }
+      if (!cancelled) setEpg(out);
+    };
+    void loadEpg();
+    const t = setInterval(() => void loadEpg(), 90_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [channels]);
+
+  // now/next for the playing channel + periodic re-render for the progress bar
+  useEffect(() => {
+    if (!live) {
+      setLiveProg(null);
+      return;
+    }
+    let cancelled = false;
+    void epgNowNext([live.id])
+      .then((rows) => {
+        if (!cancelled) setLiveProg(rows[0] ? { now: rows[0].now, next: rows[0].next } : { now: null, next: null });
+      })
+      .catch(() => {});
+    const t = setInterval(() => setTick((x) => x + 1), 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live?.id]);
 
   const load = useCallback(
     async (g: string | null, q: string, favOnly: boolean) => {
@@ -175,10 +241,8 @@ export function LiveTV() {
       showToast(msg);
       if (retriesRef.current < MAX_RETRIES) {
         retriesRef.current += 1;
-        setTimeout(() => {
-          // retry same channel
-          setLive((cur) => (cur ? { ...cur } : cur));
-        }, 1500);
+        // bump attachTick to re-run this effect — same id/url would not retrigger it
+        setTimeout(() => setAttachTick((x) => x + 1), 1500);
       } else {
         void zap(1); // live sources die often — fail over to next channel
       }
@@ -202,7 +266,7 @@ export function LiveTV() {
     v.play().catch(() => {});
     return stopStream;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live?.id, live?.url]);
+  }, [live?.id, live?.url, attachTick]);
 
   const closeLive = useCallback(() => {
     stopStream();
@@ -311,6 +375,8 @@ export function LiveTV() {
     setFavoritesOnly((f) => !f),
   );
 
+  const progFill = useMemo(() => (liveProg?.now ? progPct(liveProg.now) : 0), [liveProg, tick]);
+
   // windowed rendering
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
   const end = Math.min(channels.length, start + Math.ceil(viewH / ROW_H) + 10);
@@ -397,6 +463,9 @@ export function LiveTV() {
               <div style={{ height: start * ROW_H }} />
               {visible.map((ch, i) => {
                 const idx = start + i;
+                const e = epg.get(ch.id);
+                const nowProg = e?.now ?? null;
+                const nextProg = e?.next ?? null;
                 return (
                   <div
                     key={ch.id}
@@ -412,7 +481,17 @@ export function LiveTV() {
                     ) : (
                       <span className="ch-logo" aria-hidden />
                     )}
-                    <span className="ch-name">{ch.name}</span>
+                    <span className="ch-text">
+                      <span className="ch-name">{ch.name}</span>
+                      {nowProg ? (
+                        <span className="ch-now" data-testid={`ch-now-${ch.id}`}>
+                          <span className="ch-now-dot" aria-hidden />
+                          {nowProg.title}
+                        </span>
+                      ) : nextProg ? (
+                        <span className="ch-next">Up next · {nextProg.title}</span>
+                      ) : null}
+                    </span>
                     <button
                       className={`ch-fav${favs.has(ch.id) ? ' on' : ''}`}
                       aria-label={favs.has(ch.id) ? 'Remove favorite' : 'Add favorite'}
@@ -438,10 +517,23 @@ export function LiveTV() {
           <video ref={videoRef} controls={false} autoPlay playsInline />
           <div className={`live-bar${liveBar ? '' : ' hidden'}`}>
             {live.logo ? <img src={live.logo} alt="" referrerPolicy="no-referrer" /> : null}
-            <div>
+            <div className="live-id">
               <div className="live-name">{live.name}</div>
               <div className="live-group">{live.group}</div>
             </div>
+            {liveProg?.now ? (
+              <div className="live-prog">
+                <div className="live-prog-title" data-testid="live-prog-title">
+                  {liveProg.now.title}
+                  {liveProg.now.subTitle ? <span className="live-prog-sub"> · {liveProg.now.subTitle}</span> : null}
+                  <span className="live-prog-remain">{fmtRemain(liveProg.now.stop)} left</span>
+                </div>
+                <div className="live-prog-bar">
+                  <div className="live-prog-fill" style={{ width: `${progFill}%` }} />
+                </div>
+                {liveProg.next ? <div className="live-prog-next">Next · {liveProg.next.title}</div> : null}
+              </div>
+            ) : null}
           </div>
           <div className="live-status">CH+/CH- zap · Esc back</div>
         </div>
