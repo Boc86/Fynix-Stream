@@ -33,8 +33,8 @@ export function fromUpNext(u: UpNextItem): CardTarget {
 
 /** Poster cards are fixed --card-w × --card-h everywhere (zero layout bounce).
  *  Posters carry no text label (the artwork speaks); a title tile is the
- *  fallback when artwork is missing. `landscape` renders 16:9 backdrop cards
- *  with a title overlay; `delay` staggers the entrance animation. */
+ *  fallback when artwork is missing. `landscape` renders 16:9 backdrop cards;
+ *  `delay` staggers the entrance animation. */
 export function Card({
   id,
   row,
@@ -78,9 +78,6 @@ export function Card({
       ) : (
         <span className="card-title-fallback">{target.title}</span>
       )}
-      {landscape ? (
-        <span className="card-label">{target.title}</span>
-      ) : null}
       {rank ? (
         <span className="card-rank" aria-hidden="true">
           {rank}

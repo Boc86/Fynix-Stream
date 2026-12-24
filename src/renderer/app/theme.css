@@ -466,19 +466,6 @@ button {
 .card.card-landscape .card-poster {
   object-position: 50% 25%;
 }
-.card-label {
-  position: absolute;
-  inset: auto 0 0 0;
-  padding: 2rem 0.875rem 0.625rem;
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: linear-gradient(180deg, transparent, rgba(5, 5, 8, 0.88));
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .row.row-landscape {
   min-height: 13.5rem;
   align-items: center;
