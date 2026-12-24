@@ -1,12 +1,12 @@
 // TizenTube userscript manager (YouTube playback enhancement).
 //
-// TizenTube (GPL-3.0, github.com/reisxd/TizenTube) ships a prebuilt
-// userscript on npm as @foxreis/tizentube and injects it into
-// youtube.com/tv via CDP (Runtime.evaluate — CSP-exempt). Stream does the
-// same through a WebContentsView (src/main/youtube.ts); this service keeps
-// the local copy current: first-launch download, periodic registry version
-// check, atomic replacement, and an update hook so an open YouTube view
-// picks up the new script automatically (auto-apply).
+// TizenTube (GPL-3.0, github.com/reisxd/TizenTube) ships prebuilt bundles on
+// npm as @foxreis/tizentube: dist/userScript.js (the page userscript) and
+// dist/service.js (feature bundles). Fynix Hub injects both into a
+// youtube.com/tv view and it works; Stream does the same (src/main/youtube.ts).
+// This service keeps the local copies current: first-launch download,
+// periodic registry version check, atomic replacement, and an update hook so
+// an open YouTube view picks up new scripts automatically (auto-apply).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,10 +15,11 @@ import { app } from 'electron';
 const REGISTRY_LATEST = 'https://registry.npmjs.org/@foxreis/tizentube/latest';
 const CDN_BASE = 'https://cdn.jsdelivr.net/npm/@foxreis/tizentube';
 const CHECK_EVERY_MS = 6 * 3600_000; // checked regularly while the app runs
-const MIN_SCRIPT_BYTES = 50_000; // sanity floor — a truncated/captive response is not the script
+const MIN_USERSCRIPT_BYTES = 50_000; // sanity floors — truncated/captive responses are not the scripts
+const MIN_SERVICE_BYTES = 500_000; // service.js is ~4MB
 
 const dir = () => path.join(app.getPath('userData'), 'tizentube');
-const scriptPath = () => path.join(dir(), 'userScript.js');
+const scriptPath = (name: string) => path.join(dir(), name);
 const versionPath = () => path.join(dir(), 'version.json');
 
 export type TizenTubeStatus = {
@@ -47,11 +48,11 @@ function writeVersion(version: string): void {
   fs.writeFileSync(versionPath(), JSON.stringify({ version, updatedAt: Date.now() }));
 }
 
-async function download(url: string): Promise<string> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+async function download(url: string, minBytes: number): Promise<string> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(90_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const text = await res.text();
-  if (text.length < MIN_SCRIPT_BYTES) throw new Error(`download too small (${text.length} bytes) — rejected`);
+  if (text.length < minBytes) throw new Error(`download too small (${text.length} bytes) — rejected`);
   return text;
 }
 
@@ -63,27 +64,48 @@ async function latestVersion(): Promise<string> {
   return j.version;
 }
 
-function installScript(code: string): void {
+function install(name: string, code: string): void {
   fs.mkdirSync(dir(), { recursive: true });
-  const tmp = `${scriptPath()}.tmp`;
+  const tmp = `${scriptPath(name)}.tmp`;
   fs.writeFileSync(tmp, code);
-  fs.renameSync(tmp, scriptPath()); // atomic swap — a view never sees a partial file
+  fs.renameSync(tmp, scriptPath(name)); // atomic swap — a view never sees a partial file
 }
 
-/** First launch (or missing copy): fetch the latest script so YouTube works immediately. */
+/** Fetch both bundles for a version; service.js is best-effort (userScript.js is required). */
+async function fetchScripts(version: string | null): Promise<void> {
+  const pin = version ? `@${version}` : '';
+  install('userScript.js', await download(`${CDN_BASE}${pin}/dist/userScript.js`, MIN_USERSCRIPT_BYTES));
+  try {
+    install('service.js', await download(`${CDN_BASE}${pin}/dist/service.js`, MIN_SERVICE_BYTES));
+  } catch (e) {
+    console.error('[tizentube] service.js download failed (userScript.js still installed):', e);
+  }
+}
+
+/** First launch (or missing/partial copy): fetch the latest scripts so YouTube works immediately. */
 export async function ensureScript(): Promise<void> {
-  if (fs.existsSync(scriptPath()) && readVersion()) {
+  if (
+    fs.existsSync(scriptPath('userScript.js')) &&
+    fs.existsSync(scriptPath('service.js')) &&
+    readVersion()
+  ) {
     status.scriptReady = true;
     return;
   }
+  let version: string | null = null;
   try {
-    const v = await latestVersion();
-    installScript(await download(`${CDN_BASE}@${v}/dist/userScript.js`));
-    writeVersion(v);
-    status.version = v;
+    version = await latestVersion();
   } catch {
-    // registry unreachable — fall back to the unversioned CDN path (serves latest)
-    installScript(await download(`${CDN_BASE}/dist/userScript.js`));
+    /* registry unreachable — fall back to the unversioned CDN path */
+  }
+  try {
+    await fetchScripts(version);
+  } catch {
+    await fetchScripts(null); // unversioned jsDelivr (serves latest)
+  }
+  if (version) {
+    writeVersion(version);
+    status.version = version;
   }
   status.scriptReady = true;
   status.lastCheck = Date.now();
@@ -97,11 +119,11 @@ export async function checkForUpdates(): Promise<{ current: string | null; lates
     const current = readVersion();
     status.lastCheck = Date.now();
     if (current === latest) return { current, latest, updated: false };
-    installScript(await download(`${CDN_BASE}@${latest}/dist/userScript.js`));
+    await fetchScripts(latest);
     writeVersion(latest);
     status.version = latest;
     status.scriptReady = true;
-    onUpdated?.(); // auto-apply: reload an open YouTube view with the new script
+    onUpdated?.(); // auto-apply: reload an open YouTube view with the new scripts
     return { current, latest, updated: true };
   } finally {
     status.checking = false;
@@ -109,18 +131,28 @@ export async function checkForUpdates(): Promise<{ current: string | null; lates
 }
 
 export function tizenTubeStatus(): TizenTubeStatus {
-  return { ...status, version: status.version ?? readVersion(), scriptReady: fs.existsSync(scriptPath()) };
+  return { ...status, version: status.version ?? readVersion(), scriptReady: fs.existsSync(scriptPath('userScript.js')) };
 }
 
-export function getTizenTubeScriptPath(): string {
-  return scriptPath();
+/** Scripts to inject into the YouTube view (Hub parity: userScript.js + service.js). */
+export function getTizenTubeScripts(): string[] {
+  const scripts: string[] = [];
+  for (const name of ['userScript.js', 'service.js']) {
+    try {
+      const p = scriptPath(name);
+      if (fs.existsSync(p)) scripts.push(fs.readFileSync(p, 'utf8'));
+    } catch {
+      /* skip unreadable bundle */
+    }
+  }
+  return scripts;
 }
 
 export function setTizenTubeUpdatedHandler(fn: () => void): void {
   onUpdated = fn;
 }
 
-/** Background updater: ensure the script exists at startup, then check every 6 h. */
+/** Background updater: ensure the scripts exist at startup, then check every 6 h. */
 export function startTizenTubeUpdater(): void {
   stopTizenTubeUpdater();
   void ensureScript().catch((e) => console.error('[tizentube] ensureScript failed (non-fatal):', e));

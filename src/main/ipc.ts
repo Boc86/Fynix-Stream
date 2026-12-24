@@ -92,8 +92,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('youtube:open', (_e, bounds: unknown) => {
     const win = getWindow();
     if (!win || win.isDestroyed()) return;
-    openYouTube((bounds ?? {}) as Partial<YouTubeBounds>, win, (payload) => {
-      if (!win.isDestroyed()) win.webContents.send('youtube:state', payload);
+    openYouTube((bounds ?? {}) as Partial<YouTubeBounds>, win, (channel, payload) => {
+      if (!win.isDestroyed()) win.webContents.send(channel, payload);
     });
   });
   ipcMain.handle('youtube:setBounds', (_e, bounds: unknown) => {

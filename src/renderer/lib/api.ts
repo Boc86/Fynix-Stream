@@ -120,6 +120,11 @@ export function onYouTubeState(cb: (s: YouTubeState) => void): () => void {
   if (!a) return () => {};
   return a.on('youtube:state', (s) => cb(s as YouTubeState));
 }
+export function onYouTubeFocusBack(cb: () => void): () => void {
+  const a = bridge();
+  if (!a) return () => {};
+  return a.on('youtube:focus-back', () => cb());
+}
 export const watchedEpisodes = (tmdbId: number) => call<WatchedEpisode[]>('watched:list', [], tmdbId);
 export const setWatched = (tmdbId: number, season: number, episode: number, watched: boolean) =>
   call<void>('watched:set', undefined, tmdbId, season, episode, watched);

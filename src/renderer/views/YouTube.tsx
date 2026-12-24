@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  onYouTubeFocusBack,
   onYouTubeState,
   youtubeClose,
   youtubeOpen,
@@ -7,6 +8,7 @@ import {
   type YouTubeBounds,
   type YouTubeState,
 } from '@/lib/api';
+import { getFocusRegistry } from '@/lib/focus';
 import { Icon } from '@/components/ui/Icon';
 
 /**
@@ -38,10 +40,14 @@ export function YouTube() {
     ro.observe(el);
     window.addEventListener('resize', report);
     const unsub = onYouTubeState(setYt);
+    // Escape/Backspace at the TV root hands focus back — re-focus our nav tab
+    // so D-pad/mouse control returns to Stream immediately.
+    const unsubFocus = onYouTubeFocusBack(() => getFocusRegistry().focus('nav-youtube'));
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', report);
       unsub();
+      unsubFocus();
       void youtubeClose();
     };
   }, []);
