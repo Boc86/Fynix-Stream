@@ -102,6 +102,7 @@ export interface WatchedEpisode {
   season: number;
   episode: number;
 }
+export const iptvStreamUrl = (id: number, url: string) => call<string>('iptv:streamUrl', url, id, url);
 export const watchedEpisodes = (tmdbId: number) => call<WatchedEpisode[]>('watched:list', [], tmdbId);
 export const setWatched = (tmdbId: number, season: number, episode: number, watched: boolean) =>
   call<void>('watched:set', undefined, tmdbId, season, episode, watched);

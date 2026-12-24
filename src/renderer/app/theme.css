@@ -966,6 +966,33 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.live-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  z-index: 6;
+  text-align: center;
+  padding: 24px;
+}
+.live-error-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.live-error-msg {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 0.9rem;
+  max-width: 420px;
+}
+.live-error-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
 .live-status {
   position: absolute;
   bottom: 1.75rem;

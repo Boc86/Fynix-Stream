@@ -45,6 +45,7 @@ import {
   nextInGroup,
 } from './services/iptv/catalog';
 import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
+import { streamUrl } from './services/iptv/proxy';
 import {
   epgGuide,
   epgNowNext,
@@ -70,6 +71,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
 
   ipcMain.handle('settings:get', (_e, key: string) => getSetting(key));
   ipcMain.handle('watched:list', (_e, tmdbId: number) => listWatchedEpisodes(Number(tmdbId) || 0));
+  ipcMain.handle('iptv:streamUrl', (_e, id: number, url: string) =>
+    streamUrl(Number(id) || 0, String(url ?? '')),
+  );
   ipcMain.handle(
     'watched:set',
     (_e, tmdbId: number, season: number, episode: number, watched: boolean) => {

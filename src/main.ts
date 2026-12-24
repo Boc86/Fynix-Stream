@@ -7,6 +7,7 @@ import { closeProfiles, initProfiles } from './main/services/profiles';
 import { closeIptvCatalog, initIptvCatalog } from './main/services/iptv/catalog';
 import { closeEpgDb, initEpg, stopEpg } from './main/services/epg';
 import { startIptvRefresh, stopIptvRefresh } from './main/services/iptv/playlists';
+import { startStreamProxy, stopStreamProxy } from './main/services/iptv/proxy';
 import { startVyla, stopVyla } from './main/services/vyla';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -71,6 +72,9 @@ app.whenReady().then(() => {
   // now/next + timeline queries. Refresh runs in the background after startup.
   initEpg((p) => mainWindow?.webContents.send('epg:progress', p));
   registerIpc(() => mainWindow);
+  // Stream proxy: forwards stored channel headers + CORS so hls.js can play
+  // manifests/segments that would otherwise fail browser-side (non-fatal).
+  startStreamProxy().catch((e) => console.error('[main] stream proxy failed (non-fatal):', e));
   createWindow();
   // Vyla child starts in the background; UI degrades gracefully until it's ready.
   startVyla().catch((e) => console.error('[main] vyla start failed (non-fatal):', e));
@@ -84,6 +88,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   stopVyla();
   stopIptvRefresh();
+  stopStreamProxy();
   stopEpg();
   closeEpgDb();
   closeSettingsDb();

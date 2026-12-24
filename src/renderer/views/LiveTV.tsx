@@ -11,6 +11,7 @@ import {
   iptvLastChannel,
   iptvNeighbor,
   iptvStatus,
+  iptvStreamUrl,
   iptvToggleFavorite,
   type EpgNowNext,
   type EpgProgramme,
@@ -67,7 +68,8 @@ function GroupItem({
 /**
  * Live TV (plan 2.3/2.4): group pane + windowed channel list (remote D-pad),
  * per-profile favorites, resume last channel, and a fullscreen live player
- * with low-latency hls, auto-retry (3×) then channel-zap failover.
+ * with low-latency hls via the main-process stream proxy (channel headers +
+ * CORS), auto-retry 3× then a manual-retry error state — never auto-zaps.
  */
 export function LiveTV() {
   const [groups, setGroups] = useState<IptvGroup[]>([]);
@@ -87,6 +89,7 @@ export function LiveTV() {
   const [liveProg, setLiveProg] = useState<{ now: EpgProgramme | null; next: EpgProgramme | null } | null>(null);
   const [tick, setTick] = useState(0);
   const [attachTick, setAttachTick] = useState(0);
+  const [liveError, setLiveError] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -226,6 +229,7 @@ export function LiveTV() {
     (ch: IptvChannelRow) => {
       setLive(ch);
       setLiveBar(true);
+      setLiveError(null);
       retriesRef.current = 0;
       void iptvLastChannel(ch.id); // persist per profile
       if (barTimer.current) clearTimeout(barTimer.current);
@@ -235,41 +239,57 @@ export function LiveTV() {
     [],
   );
 
-  // attach stream whenever the live channel changes
+  // attach stream whenever the live channel changes — via the main-process
+  // proxy (stored channel headers + CORS; manifests are rewritten to stay on
+  // the proxy). Failures retry the SAME channel 3×, then surface a manual
+  // retry state; the app never auto-zaps to the next channel.
   useEffect(() => {
     if (!live) return;
-    stopStream();
+    const ch = live;
     const v = videoRef.current;
     if (!v) return;
-    const isHls = /\.m3u8($|\?)/i.test(live.url) || live.url.includes('/m3u8');
+    let cancelled = false;
+    stopStream();
     const fail = (msg: string) => {
+      if (cancelled) return;
       showToast(msg);
       if (retriesRef.current < MAX_RETRIES) {
         retriesRef.current += 1;
         // bump attachTick to re-run this effect — same id/url would not retrigger it
         setTimeout(() => setAttachTick((x) => x + 1), 1500);
       } else {
-        void zap(1); // live sources die often — fail over to next channel
+        setLiveError(msg); // stay on the channel — manual retry only
       }
     };
-    if (isHls && Hls.isSupported()) {
-      const hls = new Hls({ lowLatencyMode: true, enableWorker: true });
-      hlsRef.current = hls;
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Stream error — retrying…');
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          hls.recoverMediaError();
-        } else fail('Stream unavailable');
-      });
-      hls.loadSource(live.url);
-      hls.attachMedia(v);
-    } else {
-      v.src = live.url; // progressive TS/MP4
-      v.onerror = () => fail('Stream unavailable');
-    }
-    v.play().catch(() => {});
-    return stopStream;
+    const onPlaying = () => setLiveError(null);
+    v.addEventListener('playing', onPlaying);
+    void (async () => {
+      const src = await iptvStreamUrl(ch.id, ch.url);
+      if (cancelled) return;
+      const isHls = /\.m3u8($|\?)/i.test(src) || /\.m3u8($|\?)/i.test(ch.url) || src.includes('/m3u8');
+      if (isHls && Hls.isSupported()) {
+        const hls = new Hls({ lowLatencyMode: true, enableWorker: true });
+        hlsRef.current = hls;
+        hls.on(Hls.Events.ERROR, (_e, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail('Stream error — retrying…');
+          else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+          } else fail('Stream unavailable');
+        });
+        hls.loadSource(src);
+        hls.attachMedia(v);
+      } else {
+        v.src = src; // progressive TS/MP4
+        v.onerror = () => fail('Stream unavailable');
+      }
+      v.play().catch(() => {});
+    })();
+    return () => {
+      cancelled = true;
+      v.removeEventListener('playing', onPlaying);
+      stopStream();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live?.id, live?.url, attachTick]);
 
@@ -525,6 +545,28 @@ export function LiveTV() {
       {live ? (
         <div className="live-overlay" data-testid="live-overlay" onKeyDown={onLiveKey} tabIndex={-1} ref={(el) => el?.focus()}>
           <video ref={videoRef} controls={false} autoPlay playsInline />
+          {liveError ? (
+            <div className="live-error" data-testid="live-error">
+              <div className="live-error-title">{live.name}</div>
+              <div className="live-error-msg">{liveError} — this channel's stream is not responding.</div>
+              <div className="live-error-actions">
+                <button
+                  className="btn primary"
+                  data-testid="live-retry"
+                  onClick={() => {
+                    retriesRef.current = 0;
+                    setLiveError(null);
+                    setAttachTick((x) => x + 1);
+                  }}
+                >
+                  Retry
+                </button>
+                <button className="btn" data-testid="live-close-err" onClick={closeLive}>
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className={`live-bar${liveBar ? '' : ' hidden'}`}>
             {live.logo ? <img src={live.logo} alt="" referrerPolicy="no-referrer" /> : null}
             <div className="live-id">
