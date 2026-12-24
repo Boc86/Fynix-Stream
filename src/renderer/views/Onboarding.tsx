@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusItem } from '@/lib/focus';
 import {
+  fanartSetKey,
   getActiveProfile,
   hasBackend,
   mdbOauthStart,
@@ -15,13 +16,14 @@ import {
   type MdbOauthStatus,
 } from '@/lib/api';
 
-type Step = 'name' | 'mdb' | 'tmdb';
+type Step = 'name' | 'mdb' | 'tmdb' | 'fanart';
 
 /**
- * First-run onboarding — three steps:
+ * First-run onboarding — four steps:
  *  1. Name: what to call this profile (renames the default profile).
  *  2. MDBList: OAuth device-code sign-in (recommended) or API key, or skip.
  *  3. TMDB: API key validated live against TMDB, or skip.
+ *  4. fanart.tv: API key for title logos on the spotlight/detail pages, or skip.
  * Finishing (or skipping) sets onboardingDone and opens the app.
  */
 export function Onboarding({ onDone }: { onDone: () => void }) {
@@ -37,6 +39,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [tmdbKey, setTmdbKey] = useState('');
   const [tmdbErr, setTmdbErr] = useState<string | null>(null);
   const [tmdbBusy, setTmdbBusy] = useState(false);
+  const [fanartKey, setFanartKey] = useState('');
   const busyRef = useRef(false);
 
   const finish = useCallback(async () => {
@@ -122,12 +125,18 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     if (r.valid) {
       await setSetting('tmdbApiKey', k);
       setTmdbBusy(false);
-      await finish();
+      setStep('fanart');
       return;
     }
     setTmdbBusy(false);
     setTmdbErr(r.message || 'TMDB rejected this key — check themoviedb.org/settings/api');
-  }, [tmdbKey, tmdbBusy, finish]);
+  }, [tmdbKey, tmdbBusy]);
+
+  const submitFanart = useCallback(async () => {
+    const k = fanartKey.trim();
+    if (k) await fanartSetKey(k);
+    await finish();
+  }, [fanartKey, finish]);
 
   // Step 1 focus (name)
   const nameInputRef = useFocusItem('onb-name-input', { row: 0, col: 0 });
@@ -141,7 +150,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // Step 3 focus (TMDB)
   const tmdbInputRef = useFocusItem('onb-tmdb-input', { row: 0, col: 0 });
   const tmdbBtnRef = useFocusItem('onb-tmdb-btn', { row: 1, col: 0 }, () => void validateTmdb());
-  const tmdbSkipRef = useFocusItem('onb-tmdb-skip', { row: 2, col: 0 }, () => void finish());
+  const tmdbSkipRef = useFocusItem('onb-tmdb-skip', { row: 2, col: 0 }, () => setStep('fanart'));
+  // Step 4 focus (fanart.tv)
+  const fanartInputRef = useFocusItem('onb-fanart-input', { row: 0, col: 0 });
+  const fanartBtnRef = useFocusItem('onb-fanart-btn', { row: 1, col: 0 }, () => void submitFanart());
+  const fanartSkipRef = useFocusItem('onb-fanart-skip', { row: 2, col: 0 }, () => void finish());
 
   if (step === 'name') {
     return (
@@ -179,7 +192,58 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         >
           Continue
         </button>
-        <p className="muted">Step 1 of 3</p>
+        <p className="muted">Step 1 of 4</p>
+        {!hasBackend() ? (
+          <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
+        ) : null}
+      </main>
+    );
+  }
+
+  if (step === 'fanart') {
+    return (
+      <main className="view onboarding" data-testid="onboarding">
+        <h1>Add title logos</h1>
+        <p className="muted">
+          fanart.tv provides the logo artwork shown on the spotlight and detail pages. Paste
+          your API key from fanart.tv → My Profile → API Keys — or skip and add it later in
+          Settings.
+        </p>
+        <input
+          ref={fanartInputRef}
+          className="onb-input"
+          data-testid="onb-fanart-input"
+          type="text"
+          value={fanartKey}
+          placeholder="fanart.tv API key"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setFanartKey(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void submitFanart();
+            }
+          }}
+        />
+        <button
+          ref={fanartBtnRef}
+          className="onb-btn"
+          data-testid="onb-fanart-btn"
+          onClick={() => void submitFanart()}
+        >
+          Save &amp; finish
+        </button>
+        <button
+          ref={fanartSkipRef}
+          className="onb-btn"
+          data-testid="onb-fanart-skip"
+          onClick={() => void finish()}
+        >
+          Skip for now
+        </button>
+        <p className="muted">Step 4 of 4</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
@@ -235,7 +299,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             {tmdbErr}
           </p>
         ) : null}
-        <p className="muted">Step 3 of 3 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
+        <p className="muted">Step 3 of 4 — MDBList {status?.connected ? 'connected' : 'skipped'}</p>
         {!hasBackend() ? (
           <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
         ) : null}
@@ -342,7 +406,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </>
       )}
       {error ? <p className="error" data-testid="onb-error">{error}</p> : null}
-      <p className="muted">Step 2 of 3</p>
+      <p className="muted">Step 2 of 4</p>
       {!hasBackend() ? (
         <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
       ) : null}

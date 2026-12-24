@@ -421,6 +421,29 @@ kbd {
   font-weight: 700;
   margin: 0 0 0.5rem;
 }
+/* fanart.tv title logos (spotlight + detail) replace the text title when present */
+.hero-logo {
+  display: block;
+  max-height: 8rem;
+  max-width: 32rem;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  object-position: left;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.65));
+  margin: 0 0 0.75rem;
+}
+.detail-logo {
+  display: block;
+  max-height: 6.5rem;
+  max-width: 26rem;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  object-position: left;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.6));
+  margin: 0 0 0.5rem;
+}
 .meta {
   display: flex;
   gap: 0.875rem;

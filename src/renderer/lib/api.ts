@@ -133,6 +133,12 @@ export const tmdbValidate = (k: string) =>
 export const getSetting = (k: string) => call<string | null>('settings:get', null, k);
 export const setSetting = (k: string, v: string) => call<boolean>('settings:set', false, k, v);
 
+// fanart.tv title logos
+export const fanartStatus = () => call<{ hasKey: boolean }>('fanart:status', { hasKey: false });
+export const fanartSetKey = (k: string) => call<boolean>('fanart:setKey', false, k);
+export const fanartLogo = (mediaType: 'movie' | 'tv', tmdbId: number) =>
+  call<string | null>('fanart:logo', null, mediaType, tmdbId);
+
 // IPTV refresh + app version (Settings view)
 export const iptvRefresh = () => call<boolean>('iptv:refresh', false);
 export const appVersion = () => call<string>('app:version', '0.0.0');

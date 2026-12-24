@@ -59,10 +59,12 @@ import {
   refreshEpg,
   setEnabledSources,
 } from './services/epg';
+import { fanartHas, fanartLogo, setFanartKey } from './services/fanart';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set([
   'tmdbApiKey',
+  'fanartApiKey',
   'onboardingDone',
   'lastProfileId',
   'livetvHidden',
@@ -113,6 +115,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!SETTINGS_ALLOWLIST.has(key)) throw new Error(`settings:set not allowed for "${key}"`);
     setSetting(key, value);
     return true;
+  });
+
+  // fanart.tv title logos (Home spotlight + Detail hero)
+  ipcMain.handle('fanart:status', () => ({ hasKey: fanartHas() }));
+  ipcMain.handle('fanart:setKey', (_e, key: string) => setFanartKey(String(key ?? '')));
+  ipcMain.handle('fanart:logo', async (_e, mediaType: string, tmdbId: number) => {
+    try {
+      return await fanartLogo(mediaType === 'tv' ? 'tv' : 'movie', Number(tmdbId) || 0);
+    } catch {
+      return null;
+    }
   });
 
   ipcMain.handle('vyla:status', () => getVylaStatus());

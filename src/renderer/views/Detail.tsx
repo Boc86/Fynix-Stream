@@ -13,6 +13,7 @@ import {
   tmdbSeasons,
   watchedEpisodes,
   mdblistWatchedEpisodes,
+  fanartLogo,
   type EpisodeInfo,
   type SeasonInfo,
 } from '@/lib/api';
@@ -50,6 +51,7 @@ export function Detail() {
   const [episodes, setEpisodes] = useState<EpisodeInfo[]>([]);
   const [epLoading, setEpLoading] = useState(false);
   const [watched, setWatched] = useState<Set<string>>(new Set());
+  const [logo, setLogo] = useState<string | null>(null);
   const epoch = useProfileStore((s) => s.epoch);
 
   const scrobbledStart = useRef(false);
@@ -102,6 +104,18 @@ export function Detail() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaType, tmdbId, isTv, season, episode, epoch]);
+
+  // fanart.tv title logo (best-effort; text title is the fallback)
+  useEffect(() => {
+    let live = true;
+    setLogo(null);
+    void fanartLogo(mediaType, tmdbId).then((u) => {
+      if (live) setLogo(u);
+    });
+    return () => {
+      live = false;
+    };
+  }, [mediaType, tmdbId]);
 
   // season chips (TV) — from TMDB regardless of which detail source succeeded
   useEffect(() => {
@@ -250,7 +264,11 @@ export function Detail() {
         ) : null}
         <div className="hero-scrim" />
         <div className="hero-info">
-          <h1>{title}</h1>
+          {logo ? (
+            <img className="detail-logo" src={logo} alt={title} data-testid="detail-logo" />
+          ) : (
+            <h1>{title}</h1>
+          )}
           <div className="meta">
             {year ? <span>{year}</span> : null}
             {score != null ? (

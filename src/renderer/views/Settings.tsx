@@ -15,6 +15,8 @@ import {
   epgRefresh,
   epgSetSources,
   epgStatus,
+  fanartSetKey,
+  fanartStatus,
   getActiveProfile,
   getSetting,
   hasMdbKey,
@@ -134,6 +136,8 @@ export function Settings() {
   const [hiddenCount, setHiddenCount] = useState(0);
   const [bindings, setBindingsState] = useState<Record<ShortcutAction, string>>(getBindings());
   const [capturing, setCapturing] = useState<ShortcutAction | null>(null);
+  const [fanart, setFanart] = useState<{ hasKey: boolean } | null>(null);
+  const [fanartInput, setFanartInput] = useState('');
 
   // persisted shortcut bindings
   useEffect(() => {
@@ -166,6 +170,8 @@ export function Settings() {
       setVersion(await appVersion());
       setEpg(await epgStatus());
       setAutoplay((await getSetting('autoplayNext')) === '1');
+      setFanart(await fanartStatus());
+      setFanartInput((await getSetting('fanartApiKey')) ?? '');
       try {
         const h = await getSetting('livetvHidden');
         const arr: unknown = h ? JSON.parse(h) : [];
@@ -272,6 +278,13 @@ export function Settings() {
     setEpgBusy(false);
   };
 
+  const saveFanartKey = async () => {
+    const k = fanartInput.trim();
+    if (!k) return;
+    await fanartSetKey(k);
+    setFanart({ hasKey: true });
+  };
+
   const toggleAutoplay = async () => {
     const v = autoplay ? '0' : '1';
     await setSetting('autoplayNext', v);
@@ -288,7 +301,9 @@ export function Settings() {
   const manageRef = useFocusItem('set-manage-channels', { row: 1, col: 1 }, () => push('channels'));
   const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
   const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
-  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 6, col: 0 }, () => push('profiles'));
+  const fanartInputRef = useFocusItem('set-fanart-input', { row: epgRow + 6, col: 0 });
+  const fanartSaveRef = useFocusItem('set-fanart-save', { row: epgRow + 6, col: 1 }, () => void saveFanartKey());
+  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 7, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
 
@@ -444,6 +459,44 @@ export function Settings() {
                 onCapture={() => setCapturing((c) => (c === a.id ? null : a.id))}
               />
             ))}
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h2>Title Logos</h2>
+          <p className="muted" data-testid="set-fanart-status">
+            {fanart?.hasKey
+              ? 'fanart.tv key configured — logos show on the spotlight and detail pages'
+              : 'No fanart.tv API key — title logos disabled (fanart.tv → My Profile → API Keys)'}
+          </p>
+          <div className="btn-row">
+            <input
+              ref={fanartInputRef}
+              className="picker-input"
+              data-testid="set-fanart-input"
+              type="text"
+              value={fanartInput}
+              placeholder="fanart.tv API key"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setFanartInput(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void saveFanartKey();
+                }
+              }}
+            />
+            <button
+              ref={fanartSaveRef}
+              className="btn"
+              data-testid="set-fanart-save"
+              disabled={fanartInput.trim().length === 0}
+              onClick={() => void saveFanartKey()}
+            >
+              Save key
+            </button>
           </div>
         </section>
 
