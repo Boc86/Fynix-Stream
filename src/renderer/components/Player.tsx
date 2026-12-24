@@ -392,6 +392,19 @@ export function Player() {
           e.preventDefault();
           seek(-10);
           break;
+        case 'MediaPlay':
+          e.preventDefault();
+          if (v) {
+            v.play().catch(() => {});
+            showOverlay();
+          }
+          break;
+        case 'MediaPause':
+        case 'MediaStop':
+          e.preventDefault();
+          if (v && !v.paused) v.pause(); // pause event persists resume + scrobbles
+          showOverlay();
+          break;
         case 'ArrowUp':
           if (v) {
             e.preventDefault();

@@ -6,7 +6,6 @@ import { Icon, type IconName } from '@/components/ui/Icon';
 
 const TABS: { view: string; label: string; icon: IconName; action?: () => void }[] = [
   { view: 'home', label: 'Home', icon: 'home' },
-  { view: 'search', label: 'Search', icon: 'search' },
   { view: 'livetv', label: 'Live TV', icon: 'tv' },
   // YouTube opens its own fullscreen window — no in-app screen, no navigation.
   { view: 'youtube', label: 'YouTube', icon: 'youtube', action: () => void youtubeOpen() },

@@ -12,6 +12,7 @@ import { ProfilePicker } from '@/views/ProfilePicker';
 import { Onboarding } from '@/views/Onboarding';
 import { LiveTV } from '@/views/LiveTV';
 import { ChannelManager } from '@/views/ChannelManager';
+import { installShortcuts } from '@/lib/shortcuts';
 import { NavBar } from '@/components/NavBar';
 
 const VIEWS: Record<string, ComponentType> = {
@@ -38,6 +39,8 @@ export default function App() {
     });
     // Closing the YouTube window hands keyboard focus back to its nav item.
     const unsubYt = onYouTubeFocusBack(() => getFocusRegistry().focus('nav-youtube'));
+    // User-programmable remote shortcuts (select/back/home/search — S by default).
+    installShortcuts();
     // '/' pushes search (never on top of the player)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/') return;
@@ -85,7 +88,7 @@ export default function App() {
   }
   const View = VIEWS[top.view] ?? Home;
   const NAV_VIEWS = new Set(['home', 'search', 'livetv', 'settings', 'detail']);
-  const TAB_VIEWS = new Set(['home', 'search', 'livetv', 'settings']);
+  const TAB_VIEWS = new Set(['home', 'livetv', 'settings']);
   let active = 'home';
   for (const e of stack) if (TAB_VIEWS.has(e.view)) active = e.view;
   return (

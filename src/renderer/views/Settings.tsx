@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useFocusItem } from '@/lib/focus';
+import {
+  SHORTCUT_ACTIONS,
+  getBindings,
+  keyLabel,
+  loadBindings,
+  setBinding,
+  type ShortcutAction,
+} from '@/lib/shortcuts';
 import { useRouter } from '@/app/router';
 import { useProfileStore } from '@/app/profiles-store';
 import {
@@ -61,6 +69,45 @@ function SourceToggle({
   );
 }
 
+/** One programmable shortcut row: capture the next key the user presses. */
+function ShortcutRow({
+  action,
+  pos,
+  binding,
+  capturing,
+  onCapture,
+}: {
+  action: (typeof SHORTCUT_ACTIONS)[number];
+  pos: { row: number; col: number };
+  binding: string;
+  capturing: boolean;
+  onCapture: () => void;
+}) {
+  const ref = useFocusItem(`set-shortcut-${action.id}`, pos, onCapture);
+  return (
+    <div className="shortcut-row">
+      <span className="shortcut-name">
+        {action.label}
+        <span className="muted shortcut-hint"> — {action.hint}</span>
+      </span>
+      <span
+        className={`shortcut-key${capturing ? ' capturing' : ''}`}
+        data-testid={`shortcut-key-${action.id}`}
+      >
+        {capturing ? 'Press a key…' : keyLabel(binding)}
+      </span>
+      <button
+        ref={ref}
+        className={`btn${capturing ? ' primary' : ''}`}
+        data-testid={`set-shortcut-${action.id}`}
+        onClick={onCapture}
+      >
+        {capturing ? 'Capturing…' : 'Capture'}
+      </button>
+    </div>
+  );
+}
+
 /**
  * Settings: MDBList connection (device-code sign-in / disconnect), TMDB
  * status, Live TV (playlist refresh + channel manager), EPG guide (source
@@ -85,6 +132,29 @@ export function Settings() {
   const [epgBusy, setEpgBusy] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
   const [hiddenCount, setHiddenCount] = useState(0);
+  const [bindings, setBindingsState] = useState<Record<ShortcutAction, string>>(getBindings());
+  const [capturing, setCapturing] = useState<ShortcutAction | null>(null);
+
+  // persisted shortcut bindings
+  useEffect(() => {
+    void loadBindings().then(setBindingsState);
+  }, []);
+
+  // Capture phase wins over the global dispatcher; modifier-only presses are
+  // ignored so the user can press the remote's actual button.
+  useEffect(() => {
+    if (!capturing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const action = capturing;
+      setCapturing(null);
+      void setBinding(action, e.key).then(() => setBindingsState(getBindings()));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [capturing]);
 
   useEffect(() => {
     void (async () => {
@@ -210,6 +280,7 @@ export function Settings() {
 
   const srcCount = epg?.sources.length ?? 6;
   const epgRow = 2 + Math.ceil(srcCount / 2);
+  const shortcutRow = epgRow + 2; // after autoplay (epgRow + 1)
 
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
@@ -217,7 +288,7 @@ export function Settings() {
   const manageRef = useFocusItem('set-manage-channels', { row: 1, col: 1 }, () => push('channels'));
   const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
   const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
-  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 2, col: 0 }, () => push('profiles'));
+  const profilesRef = useFocusItem('set-profiles', { row: epgRow + 6, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
 
@@ -354,6 +425,26 @@ export function Settings() {
             </button>
           </div>
           <p className="muted">When on, the next episode starts automatically after the current one ends.</p>
+        </section>
+
+        <section className="settings-section">
+          <h2>Remote &amp; Shortcuts</h2>
+          <p className="muted" data-testid="set-shortcuts-hint">
+            Program a USB remote: press Capture, then the key or button it sends. Search also
+            answers to S; the player accepts play/pause, fast-forward and rewind media keys.
+          </p>
+          <div className="shortcut-list" data-testid="set-shortcuts">
+            {SHORTCUT_ACTIONS.map((a, i) => (
+              <ShortcutRow
+                key={a.id}
+                action={a}
+                pos={{ row: shortcutRow + i, col: 0 }}
+                binding={bindings[a.id]}
+                capturing={capturing === a.id}
+                onCapture={() => setCapturing((c) => (c === a.id ? null : a.id))}
+              />
+            ))}
+          </div>
         </section>
 
         <section className="settings-section">
