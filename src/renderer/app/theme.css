@@ -455,7 +455,9 @@ button {
   color: #141419;
 }
 /* ── landscape cards (16:9 backdrop art + title overlay) ── */
-.card-landscape {
+/* NOTE: double-class selectors — the base `.card`/`.row` rules live LATER in
+   this file, and equal specificity would let them win (portrait bug). */
+.card.card-landscape {
   width: 21rem;
   height: 11.8125rem;
 }
@@ -472,7 +474,7 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.row-landscape {
+.row.row-landscape {
   min-height: 13.5rem;
   align-items: center;
 }
@@ -507,8 +509,7 @@ button {
 /* ambient wash behind the page — color sampled from the active hero backdrop */
 .ambient {
   position: fixed;
-  inset: 0 0 auto 0;
-  height: 75vh;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
   transition: background 1.4s ease;
@@ -617,7 +618,10 @@ kbd {
 /* ── 7. hero ── */
 .hero {
   position: relative;
-  min-height: 28rem;
+  /* FIXED height (not min-) — the hero must not jump when the description or
+     title logo size changes between carousel slides. Content is bottom-anchored
+     and clipped; .overview/.hero-title reserve their own slots. */
+  height: 31rem;
   overflow: hidden;
   display: flex;
   align-items: flex-end;
@@ -632,6 +636,17 @@ kbd {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  animation: heroZoom 1.6s var(--ease);
+}
+/* carousel stacking: all slide layers stay mounted (cached), rotate via
+   opacity crossfade — no re-fetch, no flash on slide change */
+.hero-bg.stacked {
+  opacity: 0;
+  transition: opacity 0.9s var(--ease);
+  animation: none;
+}
+.hero-bg.stacked.active {
+  opacity: 1;
   animation: heroZoom 1.6s var(--ease);
 }
 @keyframes heroZoom {
@@ -670,10 +685,18 @@ kbd {
     transform: none;
   }
 }
+/* title slot — logo image and <h1> share one fixed-height band so swapping
+   between them (or between slides) never shifts the layout */
+.hero-title {
+  min-height: 7rem;
+  display: flex;
+  align-items: center;
+}
 .hero-info h1 {
   font-size: var(--fs-hero);
   font-weight: 700;
-  margin: 0 0 0.5rem;
+  margin: 0;
+  line-height: 1.05;
 }
 /* fanart.tv title logos (spotlight + detail) replace the text title when present */
 .hero-logo {
@@ -719,6 +742,13 @@ kbd {
   line-height: 1.5;
   margin: 0 0 1.25rem;
   max-width: 40rem;
+  /* anchor: always 3 lines of reserved height, extra text clipped — the hero
+     height stays identical whether a slide has a blurb or none */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 4.5em;
 }
 .detail-actions {
   display: flex;
@@ -954,6 +984,13 @@ kbd {
   /* no bar (7movies-style): the nav floats transparent over the artwork —
      only the pill itself carries glass */
   background: none;
+  /* frameless window: the empty navbar areas are the drag region */
+  -webkit-app-region: drag;
+}
+.nav-pill,
+.navbar-profile {
+  /* interactive islands inside the drag region */
+  -webkit-app-region: no-drag;
 }
 .navbar-brand {
   font-family: var(--font-display);
@@ -1072,6 +1109,18 @@ kbd {
 .profile-menu-item:hover {
   color: var(--text);
   background: var(--surface-2);
+}
+.profile-menu-item.danger {
+  color: var(--danger);
+}
+.profile-menu-item.danger:hover {
+  background: rgba(229, 83, 72, 0.12);
+  color: var(--danger);
+}
+.profile-menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 0.25rem 0.5rem;
 }
 .profile-menu-item .icon {
   width: 1.25rem;

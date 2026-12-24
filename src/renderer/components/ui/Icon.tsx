@@ -30,10 +30,16 @@ export type IconName =
   | 'user'
   | 'refresh'
   | 'log-out'
+  | 'minus'
   | 'chevron-left'
   | 'chevron-right';
 
 const GLYPHS: Record<IconName, ReactNode> = {
+  minus: (
+    <>
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </>
+  ),
   youtube: (
     <>
       <rect x="2" y="5" width="20" height="14" rx="4" />

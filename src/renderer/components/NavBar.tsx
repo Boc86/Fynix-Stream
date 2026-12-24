@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from '@/app/router';
 import { getFocusRegistry, useFocusItem } from '@/lib/focus';
 import { useProfileStore } from '@/app/profiles-store';
-import { youtubeOpen } from '@/lib/api';
+import { windowClose, windowMinimize, youtubeOpen } from '@/lib/api';
 import { Icon, type IconName } from '@/components/ui/Icon';
 
 const TABS: { view: string; label: string; icon: IconName; action?: () => void }[] = [
@@ -68,6 +68,23 @@ export function NavBar({ active }: { active: string }) {
     () => {
       setMenuOpen(false);
       nav('settings');
+    },
+  );
+  // Frameless-window controls (no title bar): minimise + exit live here.
+  const menuMinimizeRef = useFocusItem(
+    'nav-menu-minimize',
+    { row: 2, col: TABS.length },
+    () => {
+      setMenuOpen(false);
+      void windowMinimize();
+    },
+  );
+  const menuExitRef = useFocusItem(
+    'nav-menu-exit',
+    { row: 3, col: TABS.length },
+    () => {
+      setMenuOpen(false);
+      void windowClose();
     },
   );
 
@@ -146,6 +163,31 @@ export function NavBar({ active }: { active: string }) {
                 onClick={() => pick('settings')}
               >
                 <Icon name="settings" /> Settings
+              </button>
+              <div className="profile-menu-sep" />
+              <button
+                ref={menuMinimizeRef}
+                className="profile-menu-item"
+                data-testid="nav-menu-minimize"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void windowMinimize();
+                }}
+              >
+                <Icon name="minus" /> Minimise
+              </button>
+              <button
+                ref={menuExitRef}
+                className="profile-menu-item danger"
+                data-testid="nav-menu-exit"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void windowClose();
+                }}
+              >
+                <Icon name="log-out" /> Exit
               </button>
             </div>
           </>

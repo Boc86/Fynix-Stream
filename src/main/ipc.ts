@@ -104,14 +104,24 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   });
   // YouTube runs in its own fullscreen window (TizenTube-injected
   // youtube.com/tv); state/focus-back events go to the Stream window.
-  ipcMain.handle('youtube:open', () => {
+  // Optional url: deep-link straight into a trailer/watch page.
+  ipcMain.handle('youtube:open', (_e, url?: string) => {
     const win = getWindow();
     if (!win || win.isDestroyed()) return;
     openYouTube(win, (channel, payload) => {
       if (!win.isDestroyed()) win.webContents.send(channel, payload);
-    });
+    }, typeof url === 'string' ? url : undefined);
   });
   ipcMain.handle('youtube:close', () => closeYouTube());
+  // Frameless window controls (profile submenu: minimise / exit)
+  ipcMain.handle('window:minimize', () => {
+    const win = getWindow();
+    if (win && !win.isDestroyed()) win.minimize();
+  });
+  ipcMain.handle('window:close', () => {
+    const win = getWindow();
+    if (win && !win.isDestroyed()) win.close();
+  });
   ipcMain.handle('youtube:status', () => ({ ...youtubeState(), tizentube: tizenTubeStatus() }));
   ipcMain.handle(
     'watched:set',

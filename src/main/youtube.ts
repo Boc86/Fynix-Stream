@@ -70,7 +70,7 @@ function focusBack(): void {
   }
 }
 
-export function openYouTube(hostWin: BrowserWindow, sender: Sender): void {
+export function openYouTube(hostWin: BrowserWindow, sender: Sender, initialUrl?: string): void {
   host = hostWin;
   send = sender;
   prepareSession();
@@ -162,7 +162,9 @@ export function openYouTube(hostWin: BrowserWindow, sender: Sender): void {
     return { action: 'deny' };
   });
   emit('loading');
-  wc.loadURL(YT_URL);
+  // Trailers (and any deep link) open straight into the watch page; the TV UA +
+  // TizenTube injection make it behave like the TV app (ad-free playback).
+  wc.loadURL(initialUrl && /^https:\/\/(www\.)?youtube\.com\//i.test(initialUrl) ? initialUrl : YT_URL);
   wc.focus();
 }
 

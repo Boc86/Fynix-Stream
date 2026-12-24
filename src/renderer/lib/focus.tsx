@@ -63,22 +63,65 @@ class Registry {
   }
 
   move(dr: number, dc: number) {
-    const cur = this.focused ? this.items.get(this.focused) : null;
+    const curId = this.focused;
+    const cur = curId ? this.items.get(curId) : null;
     if (!cur) {
       this.focus(this.items.keys().next().value ?? null);
       return;
     }
+    // Geometry-based movement: follow what is actually ON SCREEN (rects), not
+    // logical row/col arithmetic — rails of different lengths, scrolled rails
+    // and variable card widths all stay intuitive. jsdom (tests) has zeroed
+    // rects, so fall back to the legacy logical grid there.
+    const a = cur.el.getBoundingClientRect();
+    const jsdom = a.width === 0 && a.height === 0;
+    if (jsdom) {
+      this.moveLogical(cur.pos, dr, dc);
+      return;
+    }
+    const ax = a.left + a.width / 2;
+    const ay = a.top + a.height / 2;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1920;
+    let best: { id: string; d: number } | null = null;
+    for (const [id, e] of this.items) {
+      if (id === curId) continue;
+      const r = e.el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue; // hidden/unmounted
+      const bx = r.left + r.width / 2;
+      const by = r.top + r.height / 2;
+      const dx = bx - ax;
+      const dy = by - ay;
+      if (dr !== 0) {
+        // VERTICAL: must be below/above; skip items scrolled off-screen
+        // horizontally (they are not "displayed" — moving to them would jump)
+        if (dy * dr <= 8) continue;
+        if (r.right < -80 || r.left > vw + 80) continue;
+        const d = Math.abs(dy) + Math.abs(dx) * 1.5; // prefer column alignment
+        if (!best || d < best.d) best = { id, d };
+      } else {
+        // HORIZONTAL: strict same-band gate (a rail never jumps to another row)
+        if (dx * dc <= 8) continue;
+        const band = Math.max(a.height, r.height);
+        if (Math.abs(dy) > band) continue;
+        const d = Math.abs(dx) + Math.abs(dy) * 2;
+        if (!best || d < best.d) best = { id, d };
+      }
+    }
+    if (best) this.focus(best.id);
+  }
+
+  /** Legacy logical-grid movement (jsdom/tests + zero-rect fallback). */
+  private moveLogical(cur: Pos, dr: number, dc: number) {
     let best: { id: string; d: number } | null = null;
     for (const [id, e] of this.items) {
       if (id === this.focused) continue;
-      const dr2 = e.pos.row - cur.pos.row;
-      const dc2 = e.pos.col - cur.pos.col;
-      // only candidates in the pressed direction
+      const dr2 = e.pos.row - cur.row;
+      const dc2 = e.pos.col - cur.col;
       if (dr * dr2 + dc * dc2 <= 0) continue;
       const primary = dr !== 0 ? Math.abs(dr2) : Math.abs(dc2);
       const secondary = dr !== 0 ? Math.abs(dc2) : Math.abs(dr2);
       if (primary === 0 && secondary === 0) continue;
-      const d = primary * 10 + secondary; // prefer aligned items
+      const d = primary * 10 + secondary;
       if (!best || d < best.d) best = { id, d };
     }
     if (best) this.focus(best.id);

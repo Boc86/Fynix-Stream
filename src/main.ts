@@ -30,6 +30,11 @@ function createWindow() {
     minWidth: 960,
     minHeight: 540,
     title: 'Fynix Stream',
+    // TV-style chromeless app: no title bar, launches fullscreen. Window
+    // controls (minimise/exit) live in the profile submenu; the navbar is a
+    // drag region so the window can still be moved when not fullscreen.
+    frame: false,
+    fullscreen: true,
     backgroundColor: '#0b0b0f',
     show: false,
     webPreferences: {

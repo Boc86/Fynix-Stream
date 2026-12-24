@@ -120,8 +120,11 @@ export const mdblistWatchedEpisodes = () =>
 export const mdblistWatchlist = () => call<MdbTitle[]>('mdblist:watchlist', []).catch(() => []);
 
 export type YouTubeState = { state: 'closed' | 'loading' | 'ready' | 'error'; detail?: string };
-export const youtubeOpen = () => call<void>('youtube:open', undefined);
+export const youtubeOpen = (url?: string) => call<void>('youtube:open', undefined, url);
 export const youtubeClose = () => call<void>('youtube:close', undefined);
+/** Frameless window controls (profile submenu). */
+export const windowMinimize = () => call<void>('window:minimize', undefined);
+export const windowClose = () => call<void>('window:close', undefined);
 export function onYouTubeState(cb: (s: YouTubeState) => void): () => void {
   const a = bridge();
   if (!a) return () => {};
