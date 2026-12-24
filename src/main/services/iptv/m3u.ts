@@ -16,6 +16,27 @@ export type IptvChannel = {
 
 const ATTR_RE = /([\w-]+)="([^"]*)"/g;
 
+/**
+ * Display name from an #EXTINF line. Standard form: everything after the
+ * first comma is the title (titles may contain commas). Some playlists embed
+ * a second attribute blob after the first comma
+ * ("#EXTINF:-1 group-title=X,-1 tvg-id=Y,Real Name") — when the first chunk
+ * still looks like attributes (key="value"), the real title is the last
+ * non-attribute chunk.
+ */
+export function extractExtInfName(line: string): string {
+  const first = line.indexOf(',');
+  if (first < 0) return '';
+  const firstChunk = (line.slice(first + 1).split(',')[0] ?? '').trim();
+  if (!/=\s*"/.test(firstChunk)) return line.slice(first + 1).trim();
+  const parts = line.slice(first + 1).split(',');
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const t = parts[i].trim();
+    if (t && !/=\s*"/.test(t)) return t;
+  }
+  return parts[parts.length - 1].trim();
+}
+
 export function parseM3u(text: string): IptvChannel[] {
   const out: IptvChannel[] = [];
   let pending: Partial<IptvChannel> | null = null;
@@ -23,7 +44,7 @@ export function parseM3u(text: string): IptvChannel[] {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith('#EXTINF')) {
-      const name = line.split(',').slice(1).join(',').trim();
+      const name = extractExtInfName(line);
       const a: Record<string, string> = {};
       for (const m of line.matchAll(ATTR_RE)) a[m[1]] = m[2];
       pending = {

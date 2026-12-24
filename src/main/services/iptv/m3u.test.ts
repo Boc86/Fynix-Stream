@@ -58,4 +58,14 @@ describe('parseM3u', () => {
     const ch = parseM3u('#EXTINF:-1 group-title="G",CCX, The Series\nhttps://x/c.m3u8');
     expect(ch[0].name).toBe('CCX, The Series');
   });
+
+  it('recovers the title from rows with an embedded attribute blob', () => {
+    // combined-playlist.m3u quirk: a second attribute blob after the first comma
+    const ch = parseM3u(
+      '#EXTINF:-1 group-title="Persiana",-1 tvg-id="4Afghanistan.fr@SD",4 Afghanistan\nhttps://x/a.m3u8',
+    );
+    expect(ch[0].name).toBe('4 Afghanistan');
+    expect(ch[0].tvgId).toBe('4Afghanistan.fr@SD');
+    expect(ch[0].group).toBe('Persiana');
+  });
 });
