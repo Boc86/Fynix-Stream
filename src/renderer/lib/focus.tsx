@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -339,15 +340,23 @@ export function FocusProvider({ initial, children }: { initial?: string; childre
  *  onActivate fires on Enter/MediaPlayPause while this item is focused (remote OK). */
 export function useFocusItem(id: string, pos: Pos, onActivate?: () => void) {
   const { set } = useFocusCtx();
+  // Keep the latest onActivate in a ref so this callback-ref's identity stays
+  // stable across renders. Callers pass inline arrows (closing over channels/
+  // cursor), so depending on onActivate directly mints a new ref every render —
+  // React then unregisters + re-registers the item, and register() re-arms
+  // focusFirstContent (focused === null), snapping focus back to the top-left
+  // item on every re-render. That was the "selection jumps to the groups" bug.
+  const onActivateRef = useRef(onActivate);
+  onActivateRef.current = onActivate;
   return useCallback(
     (el: HTMLElement | null) => {
       if (el) {
-        registry.register(id, el, pos, onActivate);
+        registry.register(id, el, pos, () => onActivateRef.current?.());
         el.addEventListener('mouseenter', () => set(id));
       } else {
         registry.unregister(id);
       }
     },
-    [id, pos.row, pos.col, set, onActivate],
+    [id, pos.row, pos.col, set],
   );
 }

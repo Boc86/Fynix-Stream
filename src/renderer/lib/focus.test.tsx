@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { FocusProvider, useFocusItem, getFocusRegistry } from './focus';
 
 function Item({
@@ -114,5 +115,41 @@ describe('focus manager', () => {
     expect(screen.getByTestId('filter')).toHaveAttribute('data-focused', 'true');
     await user.keyboard('{ArrowDown}');
     expect(screen.getByTestId('list')).toHaveAttribute('data-focused', 'true');
+  });
+
+  // Stable-ref regression: useFocusItem used to put the inline `onActivate` arrow
+  // in its useCallback deps, so every re-render minted a new callback-ref. React
+  // then unregistered+re-registered the item and register() re-armed
+  // focusFirstContent (focused===null) — snapping focus back to the top-left item
+  // on every re-render ("selection jumps to the groups"). The ref must stay stable
+  // so focus survives re-renders.
+  it('keeps focus across re-renders when onActivate is an inline arrow', async () => {
+    function Harness() {
+      const [, setCount] = useState(0);
+      // Inline arrows: a fresh identity on every render (the old bug's trigger).
+      const aRef = useFocusItem('a', { row: 0, col: 0 }, () => {});
+      const bRef = useFocusItem('b', { row: 0, col: 1 }, () => {});
+      return (
+        <div>
+          <button ref={aRef} data-testid="a">
+            A
+          </button>
+          <button ref={bRef} data-testid="b" onClick={() => setCount((c) => c + 1)}>
+            B
+          </button>
+        </div>
+      );
+    }
+    const user = userEvent.setup();
+    render(
+      <FocusProvider>
+        <Harness />
+      </FocusProvider>,
+    );
+    getFocusRegistry().focus('b');
+    expect(screen.getByTestId('b')).toHaveAttribute('data-focused', 'true');
+    await user.click(screen.getByTestId('b')); // re-render with fresh inline arrows
+    // Focus must stay on b — not snap back to a (the top-left item).
+    expect(screen.getByTestId('b')).toHaveAttribute('data-focused', 'true');
   });
 });
