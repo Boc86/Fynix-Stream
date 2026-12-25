@@ -275,13 +275,15 @@ export function FocusProvider({ initial, children }: { initial?: string; childre
       }
       switch (e.key) {
         case 'ArrowUp':
+        case 'ArrowDown': {
           e.preventDefault();
-          registry.move(-1, 0);
+          // A self-navigating list (data-selfnav) owns its vertical arrows —
+          // moving focus geometrically out of the huge LiveTV list jumped it
+          // into the groups sidebar. The list's own handler moves the cursor.
+          if (ae instanceof HTMLElement && ae.closest('[data-selfnav]')) break;
+          registry.move(e.key === 'ArrowUp' ? -1 : 1, 0);
           break;
-        case 'ArrowDown':
-          e.preventDefault();
-          registry.move(1, 0);
-          break;
+        }
         case 'ArrowLeft':
           e.preventDefault();
           registry.move(0, -1);

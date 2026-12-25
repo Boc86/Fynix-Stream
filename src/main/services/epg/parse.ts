@@ -30,10 +30,10 @@ export async function parseXmltvFile(file: string, onProgress?: ParseProgress): 
 
   const counters = { channels: 0, programmes: 0 };
   // Per-chunk transactions: bounded WAL, fast commits, crash-resilient.
-  const commitChunk = (fn: () => void): void => {
+  const commitChunk = async (fn: () => void | Promise<void>): Promise<void> => {
     db.exec('BEGIN');
     try {
-      fn();
+      await fn();
       db.exec('COMMIT');
     } catch (e) {
       try {
@@ -56,8 +56,8 @@ export async function parseXmltvFile(file: string, onProgress?: ParseProgress): 
       if (bytesRead === 0) break;
       // stream:true keeps multi-byte chars split across chunk boundaries intact.
       buf += decoder.decode(chunk.subarray(0, bytesRead), { stream: true });
-      commitChunk(() => {
-        pos = scanBlocks(buf, pos, counters, insChan, insProg, false);
+      await commitChunk(async () => {
+        pos = await scanBlocks(buf, pos, counters, insChan, insProg, false);
       });
       onProgress?.(counters.programmes, `${counters.programmes.toLocaleString()} programmes…`);
       // Drop the processed prefix so the buffer stays small.
@@ -69,8 +69,8 @@ export async function parseXmltvFile(file: string, onProgress?: ParseProgress): 
       await new Promise<void>((r) => setImmediate(r));
     }
     buf += decoder.decode(); // flush any held bytes
-    commitChunk(() => {
-      scanBlocks(buf, pos, counters, insChan, insProg, true);
+    await commitChunk(async () => {
+      await scanBlocks(buf, pos, counters, insChan, insProg, true);
     });
   } finally {
     await fh.close();
@@ -87,7 +87,9 @@ type Stmt = StatementSync;
  * blocks and insert them. Returns the new scan position; an incomplete trailing
  * block is left in the buffer (pos points at its start) unless `eof`.
  */
-function scanBlocks(buf: string, pos: number, c: { channels: number; programmes: number }, insChan: Stmt, insProg: Stmt, eof: boolean): number {
+const PARSE_BATCH = 256;
+async function scanBlocks(buf: string, pos: number, c: { channels: number; programmes: number }, insChan: Stmt, insProg: Stmt, eof: boolean): Promise<number> {
+  let sinceYield = 0;
   for (;;) {
     const iChan = buf.indexOf('<channel ', pos);
     const iProg = buf.indexOf('<programme ', pos);
@@ -135,6 +137,10 @@ function scanBlocks(buf: string, pos: number, c: { channels: number; programmes:
       }
     }
     pos = end + closeTag.length;
+    if (++sinceYield >= PARSE_BATCH) {
+      sinceYield = 0;
+      await new Promise<void>((r) => setImmediate(r));
+    }
   }
 }
 

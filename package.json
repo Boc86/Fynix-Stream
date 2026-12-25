@@ -1,7 +1,7 @@
 {
   "name": "fynix-stream",
   "productName": "fynix-stream",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Fynix Stream \u2014 self-hosted media hub: MDBList tracking, Vyla playback, Live TV and YouTube",
   "keywords": [],

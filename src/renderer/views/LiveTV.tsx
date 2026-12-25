@@ -543,6 +543,7 @@ export function LiveTV() {
           }}
           className="livetv-list"
           data-testid="livetv-list"
+          data-selfnav="true"
           tabIndex={-1}
           onKeyDown={onListKey}
           onScroll={(e) => setScrollTop((e.target as HTMLDivElement).scrollTop)}
