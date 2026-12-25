@@ -400,8 +400,7 @@ export function LiveTV() {
   useEffect(() => {
     if (listFocusedOnce.current || channels.length === 0) return;
     listFocusedOnce.current = true;
-    const raf = requestAnimationFrame(() => getFocusRegistry().focus('livetv-list'));
-    return () => cancelAnimationFrame(raf);
+    getFocusRegistry().focus('livetv-list');
   }, [channels]);
 
   // keep cursor row in view
@@ -454,6 +453,18 @@ export function LiveTV() {
     const ch = channels[cursor];
     if (ch) play(ch);
   });
+  // Stable callback ref: the list needs BOTH the DOM ref (scrollTop) and focus
+  // registry registration. An inline wrapper would be a new fn identity every
+  // render → React unregisters/re-registers the list → focused goes null →
+  // focusFirstContent steals focus back to the groups sidebar. Keep identity
+  // stable so the list holds focus across re-renders.
+  const listRefCb = useCallback(
+    (el: HTMLDivElement | null) => {
+      listRef.current = el;
+      listRefItem(el);
+    },
+    [listRefItem],
+  );
   const filterRef = useFocusItem('livetv-filter', { row: 0, col: 2 });
   const favRef = useFocusItem('livetv-favs', { row: 0, col: 3 }, () =>
     setFavoritesOnly((f) => !f),
@@ -549,10 +560,7 @@ export function LiveTV() {
           </span>
         </div>
         <div
-          ref={(el) => {
-            listRef.current = el;
-            listRefItem(el); // useFocusItem returns a callback ref — register with the focus registry
-          }}
+          ref={listRefCb}
           className="livetv-list"
           data-testid="livetv-list"
           data-selfnav="true"
