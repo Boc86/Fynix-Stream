@@ -83,4 +83,36 @@ describe('focus manager', () => {
     await user.keyboard('{ArrowDown}');
     expect(screen.getByTestId('b')).toHaveAttribute('data-focused', 'true');
   });
+
+  // LiveTV geometry regression: move() used CENTRE distance, so the tall channel
+  // list (centre mid-screen) read as "far away" and Down-from-the-toolbar jumped
+  // to the nearer sidebar group instead — the list was unreachable by arrow keys
+  // ("channels jump all over the place"). The gap-based metric must pick the list
+  // (vertical gap 17) over the group (gap 5 + horizontal misalign 19*1.5 = 33.5).
+  it('geometry move() reaches a tall list from the toolbar (gap-based)', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1920, configurable: true });
+    const user = userEvent.setup();
+    render(
+      <FocusProvider initial="filter">
+        <Item id="grp1" row={0} col={0} label="Group 1" />
+        <Item id="grp2" row={1} col={0} label="Group 2" />
+        <Item id="filter" row={0} col={2} label="Filter" />
+        <Item id="list" row={0} col={1} label="List" />
+      </FocusProvider>,
+    );
+    // Mimic the real LiveTV layout (1920x1080): groups sidebar left, filter at the
+    // top of the main column, and the channel list as a tall panel below it.
+    const rects: Record<string, DOMRect> = {
+      grp1: new DOMRect(48, 131, 298, 42),
+      grp2: new DOMRect(48, 181, 298, 42),
+      filter: new DOMRect(365, 139, 279, 37),
+      list: new DOMRect(365, 193, 1490, 833),
+    };
+    for (const [id, r] of Object.entries(rects)) {
+      screen.getByTestId(id).getBoundingClientRect = () => r;
+    }
+    expect(screen.getByTestId('filter')).toHaveAttribute('data-focused', 'true');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('list')).toHaveAttribute('data-focused', 'true');
+  });
 });

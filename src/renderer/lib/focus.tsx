@@ -181,7 +181,17 @@ class Registry {
           if (!best || d < best.d) best = { id, d };
           continue;
         }
-        const d = Math.abs(dy) + Math.abs(dx) * 1.5; // prefer column alignment
+        // Gap-based distance, not centre distance. Centre distance misfires for
+        // panels much taller than they are wide (the LiveTV channel list): its
+        // mid-screen centre reads as "far away", so Down-from-the-toolbar never
+        // reached it and focus jumped to the nearer sidebar groups instead.
+        // Measure the gap in the move direction + perpendicular misalignment
+        // (zeroed when the rects overlap on that axis) — the D-pad-correct metric.
+        const gapY =
+          dr > 0 ? Math.max(0, r.top - a.bottom) : Math.max(0, a.top - r.bottom);
+        const hOverlap = Math.min(a.right, r.right) - Math.max(a.left, r.left);
+        const gapX = hOverlap > 0 ? 0 : r.left > a.right ? r.left - a.right : a.left - r.right;
+        const d = gapY + gapX * 1.5;
         if (isNav) {
           if (!bestNav || d < bestNav.d) bestNav = { id, d };
         } else if (!best || d < best.d) {
@@ -192,7 +202,13 @@ class Registry {
         if (dx * dc <= 8) continue;
         const band = Math.max(a.height, r.height);
         if (Math.abs(dy) > band) continue;
-        const d = Math.abs(dx) + Math.abs(dy) * 2;
+        // Gap-based distance (see vertical note): horizontal gap + vertical
+        // misalignment, zeroed when the rects overlap vertically (a tall panel
+        // beside a short control shouldn't be penalised for centre offset).
+        const gapX = dc > 0 ? Math.max(0, r.left - a.right) : Math.max(0, a.left - r.right);
+        const vOverlap = Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top);
+        const gapY = vOverlap > 0 ? 0 : r.top > a.bottom ? r.top - a.bottom : a.top - r.bottom;
+        const d = gapX + gapY * 2;
         if (!best || d < best.d) best = { id, d };
       }
     }

@@ -392,6 +392,15 @@ export function LiveTV() {
     [channels, cursor, favs, play],
   );
 
+  // Live TV's primary content is the channel list — give it focus on open so the
+  // Up/Down arrows navigate channels right away (the D-pad expectation) instead of
+  // landing on the groups sidebar. rAF runs after the list registers and after the
+  // registry's initial-focus microtask, so it wins cleanly; no-op if unregistered.
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => getFocusRegistry().focus('livetv-list'));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   // keep cursor row in view
   useEffect(() => {
     const el = listRef.current;
