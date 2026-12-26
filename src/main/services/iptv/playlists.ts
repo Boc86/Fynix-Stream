@@ -3,9 +3,20 @@
 // upsert into the catalog, progress events for the renderer status line.
 // Runs in the background at startup + every 24h + manual "Refresh channels".
 
+import fs from 'node:fs';
 import { parseM3u } from './m3u';
-import { allChannelUrls, channelCount, getMeta, purgeDead, purgeStale, setMeta, upsertChannels } from './catalog';
+import {
+  allChannelUrls,
+  channelCount,
+  getIptvDbPath,
+  getMeta,
+  purgeDead,
+  purgeStale,
+  setMeta,
+  upsertChannels,
+} from './catalog';
 import { listIptvFavorites, listProfiles } from '../profiles';
+import { VACUUM_MIN_FILE_BYTES, vacuumCatalog } from './vacuum';
 
 export const ZILLA_BASE = 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/';
 export const DEFAULT_PLAYLISTS = [
@@ -29,7 +40,7 @@ const TIMEOUT_MS = 90_000; // combined list is several MB
 const REFRESH_INTERVAL_MS = 24 * 3600_000;
 
 export type IptvProgress = {
-  phase: 'downloading' | 'parsing' | 'done' | 'error';
+  phase: 'downloading' | 'parsing' | 'vacuum' | 'done' | 'error';
   playlist?: string;
   index?: number;
   total?: number;
@@ -205,6 +216,25 @@ export async function refreshPlaylists(
           if (purged >= 100_000) await new Promise((resolve) => setImmediate(resolve));
         } while (purged >= 100_000);
         setMeta('legacyDeadPurged', String(Date.now()));
+      }
+    }
+    // Reclaim disk space when the catalog file is bloated: purged rows leave
+    // free pages that SQLite never returns to the OS, so a catalog that once
+    // held ~1M channels keeps a multi-GB file long after the rows are gone.
+    // One-time (meta flag), only above the size threshold, and on a worker
+    // thread so the UI never blocks. Failure is non-fatal — retried next
+    // refresh.
+    if (!getMeta('dbVacuumed')) {
+      try {
+        const dbPath = getIptvDbPath();
+        if (dbPath && fs.statSync(dbPath).size >= VACUUM_MIN_FILE_BYTES) {
+          send({ phase: 'vacuum' });
+          const res = await vacuumCatalog(dbPath);
+          if (res.ok) setMeta('dbVacuumed', String(Date.now()));
+          else send({ phase: 'error', playlist: 'vacuum', message: res.error ?? 'vacuum failed' });
+        }
+      } catch (e) {
+        send({ phase: 'error', playlist: 'vacuum', message: String((e as Error)?.message ?? e) });
       }
     }
     setMeta('lastRefresh', String(Date.now()));

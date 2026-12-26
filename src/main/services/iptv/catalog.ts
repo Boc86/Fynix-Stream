@@ -40,6 +40,7 @@ export type ChannelQuery = {
 };
 
 let db: DatabaseSync | null = null;
+let catalogDbPath: string | null = null;
 
 function ensure(): DatabaseSync {
   if (!db) throw new Error('iptv catalog not initialized');
@@ -88,6 +89,7 @@ export function initIptvCatalog(dbPath: string): void {
   if (db) return;
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   db = new DatabaseSync(dbPath);
+  catalogDbPath = dbPath;
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS channels (
@@ -121,6 +123,13 @@ export function closeIptvCatalog(): void {
     db.close();
     db = null;
   }
+  catalogDbPath = null;
+}
+
+/** Absolute path of the open catalog DB — needed for off-thread maintenance
+ *  (VACUUM). Null while the catalog isn't initialized. */
+export function getIptvDbPath(): string | null {
+  return catalogDbPath;
 }
 
 /** Upsert parsed channels of one playlist in a transaction. */
