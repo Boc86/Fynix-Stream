@@ -4,7 +4,8 @@
 // Runs in the background at startup + every 24h + manual "Refresh channels".
 
 import { parseM3u } from './m3u';
-import { allChannelUrls, channelCount, getMeta, markStaleDead, setMeta, upsertChannels } from './catalog';
+import { allChannelUrls, channelCount, getMeta, purgeDead, purgeStale, setMeta, upsertChannels } from './catalog';
+import { listIptvFavorites, listProfiles } from '../profiles';
 
 export const ZILLA_BASE = 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/';
 export const DEFAULT_PLAYLISTS = [
@@ -70,6 +71,21 @@ async function fetchAbsolute(url: string, metaKey: string, force = false): Promi
 
 async function fetchPlaylist(file: string, force = false): Promise<Fetched> {
   return fetchAbsolute(ZILLA_BASE + file, `playlist:${file}`, force);
+}
+
+/** Channel ids favorited by ANY profile — protected from the stale/dead purge.
+ *  Favorites are stored as channel-id FKs, so deleting a channel would orphan
+ *  every profile's favorite that points at it. */
+function collectProtectedChannelIds(): Set<number> {
+  const ids = new Set<number>();
+  try {
+    for (const p of listProfiles()) {
+      for (const cid of listIptvFavorites(p.id)) ids.add(cid);
+    }
+  } catch {
+    /* profiles not initialized yet — nothing to protect */
+  }
+  return ids;
 }
 
 export async function refreshPlaylists(
@@ -167,11 +183,30 @@ export async function refreshPlaylists(
     } catch (e) {
       send({ phase: 'error', playlist: 'panel-sources', message: String((e as Error)?.message ?? e) });
     }
-    // Sweep only playlists that were actually re-downloaded and parsed. A 304
-    // means "unchanged" — sweeping after one would mark the entire unchanged
-    // catalog stale (Live TV goes empty). If every fetch failed (offline /
-    // rate-limited), the existing catalog stays alive.
-    if (swept.length) markStaleDead(swept, startedAt);
+    // Purge only playlists that were actually re-downloaded and parsed. A 304
+    // means "unchanged" — purging after one would wipe the entire unchanged
+    // catalog (Live TV goes empty). If every fetch failed (offline /
+    // rate-limited), the existing catalog stays untouched.
+    if (swept.length) {
+      // "Clear out the old entries before loading the new ones": hard-delete the
+      // channels that did not reappear — except favorited ones (favorites are
+      // channel-id FKs and must survive).
+      const protectedIds = collectProtectedChannelIds();
+      purgeStale(swept, startedAt, protectedIds);
+      // One-time cleanup of the legacy dead-row bloat (~1M rows left by earlier
+      // soft sweeps). Deliberately NOT run every refresh: probe-offline rows
+      // (dead=1) are revived by the upsert above whenever their playlist is
+      // re-fetched, so they don't accumulate — a recurring purge would wrongly
+      // delete temporarily-offline channels from unchanged (304) playlists.
+      if (!getMeta('legacyDeadPurged')) {
+        let purged: number;
+        do {
+          purged = purgeDead(protectedIds, 100_000);
+          if (purged >= 100_000) await new Promise((resolve) => setImmediate(resolve));
+        } while (purged >= 100_000);
+        setMeta('legacyDeadPurged', String(Date.now()));
+      }
+    }
     setMeta('lastRefresh', String(Date.now()));
     send({ phase: 'done', channels, playlists: playlistsDone });
     return { playlists: playlistsDone, channels };

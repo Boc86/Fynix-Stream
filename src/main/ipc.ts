@@ -60,7 +60,9 @@ import {
   getChannel,
   listChannels,
   listGroups,
+  markChannelsDead,
   nextInGroup,
+  reviveChannels,
 } from './services/iptv/catalog';
 import { lastRefreshTime, refreshPlaylists } from './services/iptv/playlists';
 import { probeStreams, streamUrl } from './services/iptv/proxy';
@@ -100,9 +102,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('iptv:streamUrl', (_e, id: number, url: string) =>
     streamUrl(Number(id) || 0, String(url ?? '')),
   );
-  ipcMain.handle('iptv:probe', (_e, items: unknown) =>
-    probeStreams(Array.isArray(items) ? (items as Array<{ id: number; url: string }>).slice(0, 60) : []),
-  );
+  ipcMain.handle('iptv:probe', async (_e, items: unknown) => {
+    const list = Array.isArray(items) ? (items as Array<{ id: number; url: string }>).slice(0, 60) : [];
+    const res = await probeStreams(list);
+    // Persist the offline classification: an offline channel drops out of the
+    // listings unless favorited (listChannels' favorites override keeps it).
+    try {
+      if (res.dead.length) markChannelsDead(res.dead);
+      if (res.alive.length) reviveChannels(res.alive);
+    } catch {
+      /* catalog not ready — the probe result still powers the offline badges */
+    }
+    return res;
+  });
   ipcMain.handle('mdblist:watchedEpisodes', async () => {
     try {
       return await mdblistWatchedEpisodes();
@@ -318,12 +330,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       limit?: number;
       offset?: number;
     }) => {
-      let favorites: number[] | undefined;
-      if (opts?.favoritesOnly) {
-        const prof = getActiveProfile();
-        favorites = prof ? listIptvFavorites(prof.id) : [];
-      }
-      return listChannels({ ...opts, favorites });
+      const prof = getActiveProfile();
+      const favIds = prof ? listIptvFavorites(prof.id) : [];
+      if (opts?.favoritesOnly) return listChannels({ ...opts, favorites: favIds });
+      // Normal view: pass the profile's favorites so offline channels stay
+      // visible for them — everything else offline is hidden.
+      return listChannels({ ...opts, favIds });
     },
   );
   ipcMain.handle('iptv:channel', (_e, id: number) => getChannel(id));

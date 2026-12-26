@@ -26,6 +26,9 @@ export type ChannelQuery = {
   group?: string;
   query?: string;
   favorites?: number[];
+  /** Always include these ids even when dead/offline — the active profile's
+   *  favorites. Offline channels stay visible only if favorited. */
+  favIds?: number[];
   /** Per-profile hidden channels — excluded via a temp table (handles big lists). */
   excludeIds?: number[];
   /** Restrict to these ids (renderer re-sorts into favorite order). */
@@ -160,14 +163,70 @@ export function upsertChannels(playlist: string, channels: IptvChannel[], seenAt
   return channels.length;
 }
 
-/** Channels of refreshed playlists that did not reappear are marked dead. */
-export function markStaleDead(playlists: string[], seenAt: number): number {
+/** Hard-delete channels of refreshed playlists that did not reappear, except
+ *  favorited ones (favorites are channel-id FKs — they must survive the sweep).
+ *  This is the "clear old entries before loading the new ones" purge; only
+ *  successfully re-parsed playlists are passed here, so failed/304 playlists
+ *  never cause their channels to be wiped. */
+export function purgeStale(playlists: string[], seenAt: number, protectedIds: Set<number>): number {
   if (playlists.length === 0) return 0;
+  const d = ensure();
+  loadProtected(d, protectedIds);
   const placeholders = playlists.map(() => '?').join(', ');
-  const res = ensure()
-    .prepare(`UPDATE channels SET dead = 1 WHERE dead = 0 AND last_seen < ? AND playlist IN (${placeholders})`)
+  const res = d
+    .prepare(
+      `DELETE FROM channels WHERE last_seen < ? AND playlist IN (${placeholders}) AND id NOT IN (SELECT id FROM _protected)`,
+    )
     .run(seenAt, ...playlists);
   return Number(res.changes);
+}
+
+/** Hard-delete dead channels except favorited ones — clears stale-row bloat.
+ *  `limit` > 0 caps rows per call so a huge one-time purge can be chunked (and
+ *  the event loop yielded between chunks) instead of blocking the main thread. */
+export function purgeDead(protectedIds: Set<number>, limit = 0): number {
+  const d = ensure();
+  loadProtected(d, protectedIds);
+  const cap = limit > 0 ? ` LIMIT ${Number(limit)}` : '';
+  const res = d
+    .prepare(
+      `DELETE FROM channels WHERE id IN (SELECT id FROM channels WHERE dead = 1 AND id NOT IN (SELECT id FROM _protected)${cap})`,
+    )
+    .run();
+  return Number(res.changes);
+}
+
+function loadProtected(d: DatabaseSync, protectedIds: Set<number>): void {
+  d.exec('CREATE TEMP TABLE IF NOT EXISTS _protected (id INTEGER PRIMARY KEY)');
+  d.exec('DELETE FROM _protected');
+  if (protectedIds.size > 0) {
+    const st = d.prepare('INSERT INTO _protected (id) VALUES (?)');
+    for (const id of protectedIds) st.run(id);
+  }
+}
+
+/** Persist probe results: an offline channel drops out of the listings unless
+ *  favorited (listChannels' favorites override keeps favorited ones visible). */
+export function markChannelsDead(ids: number[]): number {
+  return setDeadFlags(ids, 1);
+}
+export function reviveChannels(ids: number[]): number {
+  return setDeadFlags(ids, 0);
+}
+function setDeadFlags(ids: number[], dead: number): number {
+  if (ids.length === 0) return 0;
+  const d = ensure();
+  const stmt = d.prepare('UPDATE channels SET dead = ? WHERE id = ?');
+  let n = 0;
+  d.exec('BEGIN');
+  try {
+    for (const id of ids) n += Number(stmt.run(dead, id).changes);
+    d.exec('COMMIT');
+  } catch (e) {
+    d.exec('ROLLBACK');
+    throw e;
+  }
+  return n;
 }
 
 export function listGroups(): Array<{ group: string; count: number }> {
@@ -179,8 +238,20 @@ export function listGroups(): Array<{ group: string; count: number }> {
 
 export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
   const d = ensure();
-  const where: string[] = ['dead = 0'];
+  const where: string[] = [];
   const args: Array<string | number> = [];
+  if (opts.favorites) {
+    // Favorites-only view: show exactly these channels — even dead/offline ones.
+    if (opts.favorites.length === 0) return [];
+    where.push(`id IN (${opts.favorites.map(() => '?').join(', ')})`);
+    args.push(...opts.favorites);
+  } else if (opts.favIds && opts.favIds.length > 0) {
+    // Normal view: a dead/offline channel is hidden unless the user favorited it.
+    where.push(`(dead = 0 OR id IN (${opts.favIds.map(() => '?').join(', ')}))`);
+    args.push(...opts.favIds);
+  } else {
+    where.push('dead = 0');
+  }
   if (opts.group) {
     where.push('grp = ?');
     args.push(opts.group);
@@ -188,11 +259,6 @@ export function listChannels(opts: ChannelQuery = {}): ChannelRow[] {
   if (opts.query) {
     where.push('name LIKE ?');
     args.push(`%${opts.query}%`);
-  }
-  if (opts.favorites) {
-    if (opts.favorites.length === 0) return [];
-    where.push(`id IN (${opts.favorites.map(() => '?').join(', ')})`);
-    args.push(...opts.favorites);
   }
   if (opts.ids) {
     if (opts.ids.length === 0) return [];
