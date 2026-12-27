@@ -48,6 +48,7 @@ export function Player() {
   const idxRef = useRef(params?.index ?? 0);
   const scrobbledStart = useRef(false);
   const lastScrobbleAt = useRef(0);
+  const lastPctRef = useRef(0); // last known-good progress % — survives a broken video element
   const appliedStart = useRef(false);
   const overlayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -287,6 +288,9 @@ export function Player() {
     const onTime = () => {
       setPosition(video.currentTime);
       if (Number.isFinite(video.duration)) setDuration(video.duration);
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        lastPctRef.current = Math.min(100, Math.round((video.currentTime / video.duration) * 100));
+      }
       if (video.duration && video.currentTime / video.duration >= 0.9) markWatched();
     };
     const onEnded = () => markWatched();
@@ -370,15 +374,26 @@ export function Player() {
       if (!params) return;
       saveResumeLocal();
       const v = videoRef.current;
-      const pct = v && v.duration ? Math.min(100, Math.round((v.currentTime / v.duration) * 100)) : 0;
+      // Prefer the last known-good %: a mid-playback failure can leave the video
+      // element reporting NaN/0, which must not overwrite real progress.
+      const livePct =
+        v && Number.isFinite(v.duration) && v.duration > 0
+          ? Math.min(100, Math.round((v.currentTime / v.duration) * 100))
+          : 0;
+      const pct = lastPctRef.current > 0 ? lastPctRef.current : livePct;
       if (scrobbledStart.current) {
-        void scrobble(pct >= 80 ? 'stop' : 'pause', {
-          mediaType: params.mediaType,
-          tmdbId: params.tmdbId,
-          season: params.season,
-          episode: params.episode,
-          progressPct: pct,
-        });
+        // terminal: clears the local open-session row even on the <80% 'pause' path.
+        void scrobble(
+          pct >= 80 ? 'stop' : 'pause',
+          {
+            mediaType: params.mediaType,
+            tmdbId: params.tmdbId,
+            season: params.season,
+            episode: params.episode,
+            progressPct: pct,
+          },
+          { terminal: true },
+        );
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

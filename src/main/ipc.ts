@@ -7,6 +7,7 @@ import {
   hasMdblistKey,
   mdblistBudget,
   mdblistDetail,
+  MdblistError,
   mdblistHomeRows,
   mdblistResume,
   mdblistScrobble,
@@ -15,6 +16,7 @@ import {
   mdblistWatchedEpisodes,
   mdblistWatchlist,
   setMdblistKey,
+  toScrobblePayload,
 } from './services/mdblist';
 import {
   disconnect as oauthDisconnect,
@@ -42,18 +44,23 @@ import {
 } from './services/tmdb';
 import type { ResolveOptions, ScrobblePayload } from '../shared/types';
 import {
+  closeScrobbleSession,
   createProfile,
   getActiveProfile,
   getLastChannel,
   listIptvFavorites,
   listProfiles,
   listResumePoints,
+  openScrobbleSessions,
   setActiveProfile,
   setIptvFavorite,
   setLastChannel,
   setResumePoint,
+  setScrobbleSession,
   updateProfile,
+  updateScrobbleProgress,
   type ResumeInput,
+  type ScrobbleSessionInput,
 } from './services/profiles';
 import {
   channelCount,
@@ -292,8 +299,67 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   );
   ipcMain.handle('mdblist:upnext', () => mdblistUpNext());
   ipcMain.handle('mdblist:resume', () => mdblistResume());
-  ipcMain.handle('mdblist:scrobble', (_e, action: 'start' | 'pause' | 'stop', payload: ScrobblePayload) =>
-    mdblistScrobble(action, payload),
+  ipcMain.handle(
+    'mdblist:scrobble',
+    async (_e, action: 'start' | 'pause' | 'stop', payload: ScrobblePayload, terminal?: boolean) => {
+      const prof = getActiveProfile();
+      if (action === 'start') {
+        try {
+          await mdblistScrobble('start', payload);
+        } catch (e) {
+          if (e instanceof MdblistError && e.status === 409 && prof) {
+            // A live session is blocking (usually a stale one from a crash):
+            // close the other open sessions, then retry the start once.
+            let stale: ScrobbleSessionInput[] = [];
+            try {
+              stale = openScrobbleSessions(prof.id);
+            } catch {
+              /* db issue — nothing to recover */
+            }
+            for (const s of stale) {
+              if (s.tmdbId === payload.tmdbId && s.mediaType === payload.mediaType) continue;
+              try {
+                await mdblistScrobble('stop', toScrobblePayload(s));
+              } catch {
+                /* best effort */
+              }
+              try {
+                closeScrobbleSession(prof.id, s);
+              } catch {
+                /* db issue */
+              }
+            }
+            try {
+              await mdblistScrobble('start', payload);
+            } catch {
+              return; // still blocked — best effort; playback continues untracked
+            }
+          } else {
+            return; // hard failure (no key/network): nothing scrobbled — don't track
+          }
+        }
+        if (prof) {
+          try {
+            setScrobbleSession(prof.id, payload);
+          } catch {
+            /* db issue */
+          }
+        }
+        return;
+      }
+      try {
+        await mdblistScrobble(action, payload);
+      } catch {
+        return; // transient failure — keep the row for the startup retry
+      }
+      if (!prof) return;
+      try {
+        if (action === 'stop' || terminal) closeScrobbleSession(prof.id, payload);
+        else updateScrobbleProgress(prof.id, payload);
+      } catch {
+        /* db issue */
+      }
+    },
   );
 
   // Profiles (plan 1.7): the active profile owns the MDBList key + resume points.

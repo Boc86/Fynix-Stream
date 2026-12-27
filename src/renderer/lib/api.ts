@@ -164,12 +164,17 @@ export const fanartLogo = (mediaType: 'movie' | 'tv', tmdbId: number) =>
 export const iptvRefresh = () => call<boolean>('iptv:refresh', false);
 export const appVersion = () => call<string>('app:version', '0.0.0');
 
-/** MDBList scrobble. 409 duplicates are swallowed main-side → success. */
-export async function scrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<boolean> {
+/** MDBList scrobble. `terminal: true` marks the player-exit close — main then
+ *  clears the local open-session row even on the <80% 'pause' path. */
+export async function scrobble(
+  action: 'start' | 'pause' | 'stop',
+  payload: ScrobblePayload,
+  opts?: { terminal?: boolean },
+): Promise<boolean> {
   const a = bridge();
   if (!a) return false;
   try {
-    await a.invoke('mdblist:scrobble', action, payload);
+    await a.invoke('mdblist:scrobble', action, payload, !!opts?.terminal);
     return true;
   } catch (e) {
     console.error(`[api] mdblist:scrobble(${action}) failed:`, e);

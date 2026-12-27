@@ -3,7 +3,11 @@ import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import { registerIpc } from './main/ipc';
 import { closeSettingsDb, initSettingsDb } from './main/services/settings';
-import { closeProfiles, initProfiles } from './main/services/profiles';
+import {
+  closeProfiles,
+  initProfiles,
+} from './main/services/profiles';
+import { reconcileOpenScrobbleSessions } from './main/services/mdblist';
 import { closeIptvCatalog, initIptvCatalog } from './main/services/iptv/catalog';
 import { closeEpgDb, initEpg, stopEpg } from './main/services/epg';
 import { startIptvRefresh, stopIptvRefresh } from './main/services/iptv/playlists';
@@ -96,6 +100,10 @@ if (gotLock) app.whenReady().then(() => {
   initSettingsDb(path.join(app.getPath('userData'), 'app.db'));
   // Profiles index + per-profile DBs (MDBList key, resume points) — same rule: before IPC.
   initProfiles(app.getPath('userData'));
+  // Crash recovery: close MDBList scrobble sessions a previous crash/force-quit
+  // left live, so stale check-ins stop blocking new playback tracking.
+  // Best-effort + non-blocking; open rows persist until a close succeeds.
+  reconcileOpenScrobbleSessions().catch((e) => console.error('[main] scrobble reconcile failed (non-fatal):', e));
   // IPTV channel catalog shares app.db (global, not per-profile).
   initIptvCatalog(path.join(app.getPath('userData'), 'app.db'));
   // EPG guide (global): downloads/parses XMLTV feeds, matches channels, serves

@@ -8,12 +8,15 @@ import {
   mapDetail,
   mapSearchItem,
   mapUpnextItem,
+  mdblistScrobble,
   mdblistSearch,
   MdblistError,
+  reconcileOpenScrobbleSessions,
   resetMdblistStateForTest,
   seedCacheForTest,
 } from './mdblist';
 import { closeSettingsDb, initSettingsDb, setSetting } from './settings';
+import { closeProfiles, getActiveProfile, initProfiles, openScrobbleSessions, setScrobbleSession } from './profiles';
 
 describe('mdblist mappers', () => {
   it('maps nested search items (movie/show)', () => {
@@ -178,5 +181,74 @@ describe('mdblistApi network retry (Hub parity)', () => {
     });
     await expect(mdblistSearch('batman', 'movie')).rejects.toThrow(MdblistError);
     expect(n).toBe(4); // 1 initial + 3 retries
+  });
+});
+
+describe('scrobble session recovery (crash resilience)', () => {
+  let dir: string;
+  let profileId: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fynix-mdb-scrob-'));
+    initSettingsDb(path.join(dir, 'app.db'));
+    initProfiles(dir);
+    profileId = getActiveProfile()!.id;
+    setSetting('mdblistApiKey', 'k'); // legacy global key fallback
+    resetMdblistStateForTest();
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    closeProfiles();
+    closeSettingsDb();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('start 409 propagates for recovery; pause/stop 409 is swallowed', async () => {
+    vi.stubGlobal('fetch', async () => new Response('conflict', { status: 409 }));
+    const payload = { mediaType: 'movie' as const, tmdbId: 155, progressPct: 10 };
+    await expect(mdblistScrobble('start', payload)).rejects.toThrow(MdblistError);
+    await expect(mdblistScrobble('pause', payload)).resolves.toBeUndefined();
+    await expect(mdblistScrobble('stop', payload)).resolves.toBeUndefined();
+  });
+
+  it('reconcile closes open sessions with stop at last progress, then clears rows', async () => {
+    setScrobbleSession(profileId, { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 42.5 });
+    let stopUrl = '';
+    let stopBody: Record<string, unknown> | null = null;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      stopUrl = String(url);
+      stopBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    await reconcileOpenScrobbleSessions();
+    expect(stopUrl).toContain('/v2/scrobble/stop');
+    expect(stopBody).toEqual({
+      show: { ids: { tmdb: 1396 }, season: 1, episode: 2 },
+      progress: 42.5,
+      app_name: 'fynix-stream',
+    });
+    expect(openScrobbleSessions(profileId)).toHaveLength(0);
+  });
+
+  it('reconcile keeps rows on network failure for the next-startup retry', async () => {
+    setScrobbleSession(profileId, { tmdbId: 155, mediaType: 'movie', progressPct: 30 });
+    const e = new Error('fetch failed');
+    (e as unknown as { code: string }).code = 'ECONNRESET';
+    vi.stubGlobal('fetch', async () => {
+      throw e;
+    });
+    await reconcileOpenScrobbleSessions();
+    expect(openScrobbleSessions(profileId)).toHaveLength(1);
+  }, 20_000); // network retries back off ~3.5 s
+
+  it('reconcile is a no-op without open sessions', async () => {
+    let called = false;
+    vi.stubGlobal('fetch', async () => {
+      called = true;
+      return new Response('{}', { status: 200 });
+    });
+    await reconcileOpenScrobbleSessions();
+    expect(called).toBe(false);
   });
 });

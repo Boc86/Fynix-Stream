@@ -4,15 +4,19 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   closeProfiles,
+  closeScrobbleSession,
   createProfile,
   getActiveProfile,
   getProfileSetting,
   initProfiles,
   listProfiles,
   listResumePoints,
+  openScrobbleSessions,
   setActiveProfile,
   setProfileSetting,
   setResumePoint,
+  setScrobbleSession,
+  updateScrobbleProgress,
 } from './profiles';
 import {
   getLastChannel,
@@ -103,5 +107,31 @@ describe('profiles', () => {
     expect(getLastChannel(b.id)).toBeNull();
     setLastChannel(a.id, 11);
     expect(getLastChannel(a.id)).toBe(11);
+  });
+
+  it('scrobble sessions track open → progress → close', () => {
+    initProfiles(dir);
+    const p = getActiveProfile()!;
+    expect(openScrobbleSessions(p.id)).toHaveLength(0);
+    setScrobbleSession(p.id, { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 0 });
+    expect(openScrobbleSessions(p.id)).toEqual([
+      { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 0 },
+    ]);
+    updateScrobbleProgress(p.id, { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 42.5 });
+    expect(openScrobbleSessions(p.id)[0].progressPct).toBe(42.5);
+    // re-start upserts without duplicating
+    setScrobbleSession(p.id, { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 42.5 });
+    expect(openScrobbleSessions(p.id)).toHaveLength(1);
+    closeScrobbleSession(p.id, { tmdbId: 1396, mediaType: 'tv', season: 1, episode: 2, progressPct: 42.5 });
+    expect(openScrobbleSessions(p.id)).toHaveLength(0);
+  });
+
+  it('scrobble sessions are per-profile', () => {
+    initProfiles(dir);
+    const a = getActiveProfile()!;
+    const b = createProfile('Kid', '#00ff00');
+    setScrobbleSession(a.id, { tmdbId: 155, mediaType: 'movie', progressPct: 10 });
+    expect(openScrobbleSessions(b.id)).toHaveLength(0);
+    expect(openScrobbleSessions(a.id)).toHaveLength(1);
   });
 });

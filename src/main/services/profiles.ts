@@ -25,6 +25,18 @@ export interface ResumeInput {
   progressPct: number;
 }
 
+/** Open MDBList scrobble session (crash recovery). A player that never sent a
+ *  terminal scrobble (crash / force-quit / renderer kill) leaves this row behind;
+ *  startup closes it with a 'stop' so the stale live check-in stops blocking
+ *  new playback tracking. */
+export interface ScrobbleSessionInput {
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  season?: number | null;
+  episode?: number | null;
+  progressPct: number;
+}
+
 const PALETTE = ['#4f8cff', '#e50914', '#f5c518', '#2ecc71', '#b16cec', '#ff7f50', '#00bcd4', '#ff4081'];
 const ID_RE = /^[A-Za-z0-9_-]+$/;
 
@@ -74,6 +86,16 @@ function pdb(id: string): DatabaseSync {
         episode INTEGER NOT NULL DEFAULT -1,
         position_sec REAL NOT NULL,
         progress_pct REAL NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (tmdb_id, media_type, season, episode)
+      );
+      CREATE TABLE IF NOT EXISTS scrobble_session (
+        tmdb_id INTEGER NOT NULL,
+        media_type TEXT NOT NULL,
+        season INTEGER NOT NULL DEFAULT -1,
+        episode INTEGER NOT NULL DEFAULT -1,
+        progress_pct REAL NOT NULL DEFAULT 0,
+        started_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (tmdb_id, media_type, season, episode)
       );
@@ -232,6 +254,52 @@ export function listResumePoints(id: string): ResumeInput[] {
     season: r.season >= 0 ? r.season : null,
     episode: r.episode >= 0 ? r.episode : null,
     positionSec: r.position_sec,
+    progressPct: r.progress_pct,
+  }));
+}
+
+// ── scrobble session tracking (crash recovery; see ScrobbleSessionInput) ──
+
+export function setScrobbleSession(id: string, p: ScrobbleSessionInput): void {
+  pdb(id)
+    .prepare(
+      `INSERT INTO scrobble_session (tmdb_id, media_type, season, episode, progress_pct, started_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tmdb_id, media_type, season, episode)
+       DO UPDATE SET progress_pct = excluded.progress_pct, updated_at = excluded.updated_at`,
+    )
+    .run(p.tmdbId, p.mediaType, p.season ?? -1, p.episode ?? -1, p.progressPct, Date.now(), Date.now());
+}
+
+export function updateScrobbleProgress(id: string, p: ScrobbleSessionInput): void {
+  pdb(id)
+    .prepare(
+      'UPDATE scrobble_session SET progress_pct = ?, updated_at = ? WHERE tmdb_id = ? AND media_type = ? AND season = ? AND episode = ?',
+    )
+    .run(p.progressPct, Date.now(), p.tmdbId, p.mediaType, p.season ?? -1, p.episode ?? -1);
+}
+
+export function closeScrobbleSession(id: string, p: ScrobbleSessionInput): void {
+  pdb(id)
+    .prepare('DELETE FROM scrobble_session WHERE tmdb_id = ? AND media_type = ? AND season = ? AND episode = ?')
+    .run(p.tmdbId, p.mediaType, p.season ?? -1, p.episode ?? -1);
+}
+
+export function openScrobbleSessions(id: string): ScrobbleSessionInput[] {
+  const rows = pdb(id)
+    .prepare('SELECT tmdb_id, media_type, season, episode, progress_pct FROM scrobble_session ORDER BY updated_at DESC')
+    .all() as Array<{
+    tmdb_id: number;
+    media_type: string;
+    season: number;
+    episode: number;
+    progress_pct: number;
+  }>;
+  return rows.map((r) => ({
+    tmdbId: r.tmdb_id,
+    mediaType: r.media_type === 'movie' ? 'movie' : 'tv',
+    season: r.season >= 0 ? r.season : null,
+    episode: r.episode >= 0 ? r.episode : null,
     progressPct: r.progress_pct,
   }));
 }

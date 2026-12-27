@@ -14,7 +14,14 @@ import type {
   UpNextItem,
 } from '../../shared/types';
 import { getDb, getSetting, setSetting } from './settings';
-import { getActiveProfile, getProfileSetting, setProfileSetting } from './profiles';
+import {
+  closeScrobbleSession,
+  getActiveProfile,
+  getProfileSetting,
+  openScrobbleSessions,
+  setProfileSetting,
+  type ScrobbleSessionInput,
+} from './profiles';
 import { getValidToken } from './mdblist-oauth';
 import { tmdbDetail } from './tmdb';
 
@@ -432,18 +439,75 @@ export async function mdblistResume(): Promise<ResumePoint[]> {
   return out;
 }
 
-/** Scrobble v2 with v1 fallback (v1 shape proven by Fynix Hub). 409 = duplicate → done. */
+/**
+ * Scrobble v2 with v1 fallback (v1 shape proven by Fynix Hub).
+ * 409 on pause/stop = "already recorded within the last 24 h" → done.
+ * 409 on start = a live (usually stale, crash-left) session is blocking →
+ * propagate so the caller can close the stale session and retry once.
+ */
 export async function mdblistScrobble(action: 'start' | 'pause' | 'stop', payload: ScrobblePayload): Promise<void> {
   const body = buildScrobblePayload(payload);
   try {
     await mdblistApi(`/v2/scrobble/${action}`, { method: 'POST', body });
   } catch (e) {
-    if (e instanceof MdblistError && e.status === 409) return; // duplicate — treat as done
+    if (e instanceof MdblistError && e.status === 409 && action !== 'start') return; // duplicate — treat as done
     if (e instanceof MdblistError && e.status === 404) {
       await mdblistApi(`/scrobble/${action}`, { method: 'POST', body }); // v1 fallback
       return;
     }
     throw e;
+  }
+}
+
+/** Session row → wire payload (null season/episode → omit). */
+export function toScrobblePayload(s: ScrobbleSessionInput): ScrobblePayload {
+  return {
+    mediaType: s.mediaType,
+    tmdbId: s.tmdbId,
+    season: s.season ?? undefined,
+    episode: s.episode ?? undefined,
+    progressPct: s.progressPct,
+  };
+}
+
+/**
+ * Crash recovery: playback that never sent a terminal scrobble (app crash,
+ * force-quit, renderer kill) leaves a live MDBList check-in that blocks
+ * progress + watched marking for everything after it. Close every still-open
+ * session for the active profile with a 'stop' at the last known progress
+ * (<80% → resume point kept; ≥80% → recorded watched, same rule as the
+ * player's own exit). Rows are dropped on permanent outcomes (success/4xx);
+ * transient failures (network/rate-limit/budget/no-key/5xx) keep the row for
+ * the next startup's retry.
+ */
+export async function reconcileOpenScrobbleSessions(): Promise<void> {
+  const prof = getActiveProfile();
+  if (!prof) return;
+  let open: ScrobbleSessionInput[];
+  try {
+    open = openScrobbleSessions(prof.id);
+  } catch {
+    return; // profiles DB unavailable
+  }
+  for (const s of open) {
+    try {
+      await mdblistScrobble('stop', toScrobblePayload(s));
+      closeScrobbleSession(prof.id, s);
+    } catch (e) {
+      const transient =
+        e instanceof MdblistError &&
+        (e.code === 'network' ||
+          e.code === 'rate-limit' ||
+          e.code === 'budget' ||
+          e.code === 'no-key' ||
+          (e.status != null && e.status >= 500));
+      if (transient) continue; // retry next startup
+      try {
+        closeScrobbleSession(prof.id, s);
+      } catch {
+        /* db already gone */
+      }
+    }
   }
 }
 
