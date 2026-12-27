@@ -34,6 +34,13 @@ export const DEFAULT_PLAYLISTS = [
 // rate-limit; failures are tolerated per-panel and old channels are kept.
 export const PANEL_SOURCE_LIST = 'http://magnetic.website/MAD_TITAN_SPORTS/Keep_m3u_json/zone1.txt';
 
+// Catalog-flood exclusions: genre VOD-dump panels. swm.wtf + chicotv.top alone
+// accounted for ~714K of a ~1.05M-channel catalog (measured 2026-12-27: 36% +
+// 32%). Excluded panels are skipped during expansion AND marked swept, so their
+// existing rows are purged on the next refresh (favorited channels are kept).
+// Add hostnames here to drop further flood sources.
+export const EXCLUDED_PANELS = new Set(['swm.wtf', 'chicotv.top']);
+
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 90_000; // combined list is several MB
@@ -168,6 +175,12 @@ export async function refreshPlaylists(
             /* keep raw string */
           }
           const playlistKey = `panel:${label}`;
+          if (EXCLUDED_PANELS.has(label) || EXCLUDED_PANELS.has(label.replace(/^www\./, ''))) {
+            // Excluded flood panel: skip the fetch and mark it swept so
+            // purgeStale wipes its existing rows this refresh (favorites kept).
+            swept.push(playlistKey);
+            continue;
+          }
           try {
             const { text, etag, lastModified } = await fetchAbsolute(pu, `playlist:${pu}`, force);
             setMeta(`playlist:${pu}`, JSON.stringify({ etag, lastModified }));
