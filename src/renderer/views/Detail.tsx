@@ -223,9 +223,13 @@ export function Detail() {
   }, [resolveKey]);
 
   const startPlayback = useCallback(
-    (startSec?: number) => {
+    (startSec?: number, epOverride?: number) => {
       if (!params) return;
-      const list = sourcesRef.current;
+      const ep = epOverride ?? episode;
+      // A freshly-selected episode hasn't been pre-warmed (sourcesRef still
+      // holds the previous episode's list) — hand the Player an empty list plus
+      // resolve opts so it fetches this episode's sources itself.
+      const list = epOverride !== undefined && epOverride !== episode ? [] : sourcesRef.current;
       const best = pickBest(list);
       const index = best ? list.indexOf(best) : 0;
       if (!scrobbledStart.current) {
@@ -236,7 +240,7 @@ export function Detail() {
           mediaType,
           tmdbId,
           season: isTv ? season : undefined,
-          episode: isTv ? episode : undefined,
+          episode: isTv ? ep : undefined,
           progressPct: Math.round(pct),
         });
       }
@@ -247,10 +251,10 @@ export function Detail() {
         tmdbId,
         title: detail?.title ?? params.title,
         season: isTv ? season : undefined,
-        episode: isTv ? episode : undefined,
+        episode: isTv ? ep : undefined,
         startSec,
         // lets the Player resolve for itself when `list` is still empty
-        resolve: { mediaType, tmdbId, ...(isTv ? { season, episode } : {}) },
+        resolve: { mediaType, tmdbId, ...(isTv ? { season, episode: ep } : {}) },
       });
     },
     [params, mediaType, tmdbId, isTv, season, episode, detail, push, resume],
@@ -363,7 +367,10 @@ export function Detail() {
                     selected={episode === ep.episode}
                     watched={watched.has(`${season}-${ep.episode}`)}
                     row={10 + i}
-                    onSelect={() => setEpisode(ep.episode)}
+                    onSelect={() => {
+                      setEpisode(ep.episode);
+                      startPlayback(undefined, ep.episode);
+                    }}
                   />
                 ))}
                 {!epLoading && episodes.length === 0 ? (

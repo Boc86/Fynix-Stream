@@ -85,16 +85,19 @@ import {
   setEnabledSources,
 } from './services/epg';
 import { fanartHas, fanartLogo, setFanartKey } from './services/fanart';
+import { getSkipTimes } from './services/introdb';
 
 // Secrets (vylaApiKey, vylaTokenSecret) are NEVER readable/writable from the renderer.
 const SETTINGS_ALLOWLIST = new Set([
   'tmdbApiKey',
   'fanartApiKey',
+  'introDbApiKey',
   'onboardingDone',
   'lastProfileId',
   'livetvHidden',
   'livetvOrder',
   'autoplayNext',
+  'defaultLanguage',
   'shortcut.select',
   'shortcut.back',
   'shortcut.home',
@@ -168,6 +171,27 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     setSetting(key, value);
     return true;
   });
+
+  // TheIntroDB skip timestamps (intros / recaps / credits / previews) for the player
+  ipcMain.handle(
+    'introdb:times',
+    async (
+      _e,
+      q: { mediaType?: string; tmdbId?: number; season?: number; episode?: number; durationMs?: number },
+    ) => {
+      try {
+        return await getSkipTimes({
+          mediaType: q?.mediaType === 'tv' ? 'tv' : 'movie',
+          tmdbId: Number(q?.tmdbId) || 0,
+          season: q?.season,
+          episode: q?.episode,
+          durationMs: q?.durationMs,
+        });
+      } catch {
+        return { intro: [], recap: [], credits: [], preview: [] };
+      }
+    },
+  );
 
   // fanart.tv title logos (Home spotlight + Detail hero)
   ipcMain.handle('fanart:status', () => ({ hasKey: fanartHas() }));

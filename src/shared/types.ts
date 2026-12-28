@@ -16,6 +16,20 @@ export interface ResolveOptions {
   episode?: number;
 }
 
+/** One skip segment from TheIntroDB (ms from start; null start = from 0, null end = to the end). */
+export interface IntrodbSegment {
+  startMs: number | null;
+  endMs: number | null;
+}
+
+/** Skip timestamps for one title/episode (TheIntroDB GET /media). */
+export interface IntrodbSkipTimes {
+  intro: IntrodbSegment[];
+  recap: IntrodbSegment[];
+  credits: IntrodbSegment[];
+  preview: IntrodbSegment[];
+}
+
 export interface VylaStatus {
   running: boolean;
   baseUrl: string | null;

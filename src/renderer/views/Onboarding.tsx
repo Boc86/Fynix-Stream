@@ -16,19 +16,20 @@ import {
   type MdbOauthStatus,
 } from '@/lib/api';
 
-type Step = 'name' | 'mdb' | 'tmdb' | 'fanart';
+type Step = 'name' | 'mdb' | 'tmdb' | 'fanart' | 'introdb';
 
 /**
- * First-run onboarding — four steps:
+ * First-run onboarding — five steps:
  *  1. Name: what to call this profile (renames the default profile).
  *  2. MDBList: OAuth device-code sign-in (recommended) or API key, or skip.
  *  3. TMDB: API key validated live against TMDB, or skip.
  *  4. fanart.tv: API key for title logos on the spotlight/detail pages, or skip.
+ *  5. TheIntroDB: optional API key — skip prompts work without it; the key lifts rate limits.
  * Finishing (or skipping) sets onboardingDone and opens the app.
  */
 /** Branded shell shared by every onboarding step: Fynix Stream wordmark, the
  *  animated step content (keyed by step so each transition replays), and a
- *  4-segment progress indicator. */
+ *  5-segment progress indicator. */
 function OnbShell({ step, children }: { step: number; children: ReactNode }) {
   return (
     <main className="view onboarding" data-testid="onboarding">
@@ -45,8 +46,8 @@ function OnbShell({ step, children }: { step: number; children: ReactNode }) {
       <div className="onb-step" key={step} data-onb-step={step}>
         {children}
       </div>
-      <div className="onb-dots" aria-label={`Step ${step} of 4`}>
-        {[1, 2, 3, 4].map((i) => (
+      <div className="onb-dots" aria-label={`Step ${step} of 5`}>
+        {[1, 2, 3, 4, 5].map((i) => (
           <span key={i} className={i <= step ? 'on' : ''} />
         ))}
       </div>
@@ -68,6 +69,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [tmdbErr, setTmdbErr] = useState<string | null>(null);
   const [tmdbBusy, setTmdbBusy] = useState(false);
   const [fanartKey, setFanartKey] = useState('');
+  const [introdbKey, setIntrodbKey] = useState('');
   const busyRef = useRef(false);
 
   const finish = useCallback(async () => {
@@ -163,8 +165,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const submitFanart = useCallback(async () => {
     const k = fanartKey.trim();
     if (k) await fanartSetKey(k);
+    setStep('introdb');
+  }, [fanartKey]);
+
+  const submitIntrodb = useCallback(async () => {
+    const k = introdbKey.trim();
+    if (k) await setSetting('introDbApiKey', k);
     await finish();
-  }, [fanartKey, finish]);
+  }, [introdbKey, finish]);
 
   // Step 1 focus (name)
   const nameInputRef = useFocusItem('onb-name-input', { row: 0, col: 0 });
@@ -182,7 +190,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   // Step 4 focus (fanart.tv)
   const fanartInputRef = useFocusItem('onb-fanart-input', { row: 0, col: 0 });
   const fanartBtnRef = useFocusItem('onb-fanart-btn', { row: 1, col: 0 }, () => void submitFanart());
-  const fanartSkipRef = useFocusItem('onb-fanart-skip', { row: 2, col: 0 }, () => void finish());
+  const fanartSkipRef = useFocusItem('onb-fanart-skip', { row: 2, col: 0 }, () => setStep('introdb'));
+  // Step 5 focus (TheIntroDB)
+  const introdbInputRef = useFocusItem('onb-introdb-input', { row: 0, col: 0 });
+  const introdbBtnRef = useFocusItem('onb-introdb-btn', { row: 1, col: 0 }, () => void submitIntrodb());
+  const introdbSkipRef = useFocusItem('onb-introdb-skip', { row: 2, col: 0 }, () => void finish());
 
   if (step === 'name') {
     return (
@@ -258,12 +270,61 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           data-testid="onb-fanart-btn"
           onClick={() => void submitFanart()}
         >
-          Save &amp; finish
+          Save &amp; continue
         </button>
         <button
           ref={fanartSkipRef}
           className="onb-btn ghost"
           data-testid="onb-fanart-skip"
+          onClick={() => setStep('introdb')}
+        >
+          Skip for now
+        </button>
+        {!hasBackend() ? (
+          <p className="muted">Backend bridge unavailable — browser mode, data will stay empty.</p>
+        ) : null}
+      </OnbShell>
+    );
+  }
+
+  if (step === 'introdb') {
+    return (
+      <OnbShell step={5}>
+        <h1>Skip intros &amp; credits</h1>
+        <p className="muted">
+          TheIntroDB supplies the timestamps behind the skip-intro / recap / credits prompts.
+          Skipping works without a key — paste one from theintrodb.org only if you want the
+          higher rate limits. You can add or change it later in Settings.
+        </p>
+        <input
+          ref={introdbInputRef}
+          className="onb-input"
+          data-testid="onb-introdb-input"
+          type="text"
+          value={introdbKey}
+          placeholder="TheIntroDB API key (optional)"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setIntrodbKey(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void submitIntrodb();
+            }
+          }}
+        />
+        <button
+          ref={introdbBtnRef}
+          className="onb-btn"
+          data-testid="onb-introdb-btn"
+          onClick={() => void submitIntrodb()}
+        >
+          Save &amp; finish
+        </button>
+        <button
+          ref={introdbSkipRef}
+          className="onb-btn ghost"
+          data-testid="onb-introdb-skip"
           onClick={() => void finish()}
         >
           Skip for now

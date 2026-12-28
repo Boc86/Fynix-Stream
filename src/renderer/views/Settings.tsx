@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useFocusItem } from '@/lib/focus';
+import { LANGUAGES } from '@/lib/language';
 import {
   SHORTCUT_ACTIONS,
   getBindings,
@@ -134,6 +135,7 @@ export function Settings() {
   const [epgStage, setEpgStage] = useState('');
   const [epgBusy, setEpgBusy] = useState(false);
   const [autoplay, setAutoplay] = useState(false);
+  const [defaultLanguage, setDefaultLanguage] = useState('');
   const [hiddenCount, setHiddenCount] = useState(0);
   const [bindings, setBindingsState] = useState<Record<ShortcutAction, string>>(getBindings());
   const [capturing, setCapturing] = useState<ShortcutAction | null>(null);
@@ -143,6 +145,8 @@ export function Settings() {
   const [tmdbInput, setTmdbInput] = useState('');
   const [tmdbErr, setTmdbErr] = useState<string | null>(null);
   const [tmdbBusy, setTmdbBusy] = useState(false);
+  const [introDbInput, setIntroDbInput] = useState('');
+  const [introDbHas, setIntroDbHas] = useState(false);
 
   // persisted shortcut bindings
   useEffect(() => {
@@ -175,9 +179,13 @@ export function Settings() {
       setVersion(await appVersion());
       setEpg(await epgStatus());
       setAutoplay((await getSetting('autoplayNext')) === '1');
+      setDefaultLanguage((await getSetting('defaultLanguage')) ?? '');
       setFanart(await fanartStatus());
       setFanartInput((await getSetting('fanartApiKey')) ?? '');
       setTmdbInput((await getSetting('tmdbApiKey')) ?? '');
+      const ik = (await getSetting('introDbApiKey')) ?? '';
+      setIntroDbInput(ik);
+      setIntroDbHas(!!ik.trim());
       try {
         const h = await getSetting('livetvHidden');
         const arr: unknown = h ? JSON.parse(h) : [];
@@ -316,26 +324,44 @@ export function Settings() {
     setTmdbBusy(false);
   };
 
+  const saveIntroDbKey = async () => {
+    const k = introDbInput.trim();
+    if (!k) return;
+    await setSetting('introDbApiKey', k);
+    setIntroDbHas(true);
+  };
+
   const toggleAutoplay = async () => {
     const v = autoplay ? '0' : '1';
     await setSetting('autoplayNext', v);
     setAutoplay(!autoplay);
   };
 
+  // Cycle the preferred subtitle language: Off → English → … → Arabic → Off.
+  const cycleLanguage = async () => {
+    const opts = ['', ...LANGUAGES];
+    const next = opts[(opts.indexOf(defaultLanguage) + 1) % opts.length];
+    await setSetting('defaultLanguage', next);
+    setDefaultLanguage(next);
+  };
+
   const srcCount = epg?.sources.length ?? 6;
-  const epgRow = 5 + Math.ceil(srcCount / 2);
-  const shortcutRow = epgRow + 2; // after autoplay (epgRow + 1)
+  const epgRow = 6 + Math.ceil(srcCount / 2); // rows 0-5: mdb, profiles, tmdb, fanart, introdb, iptv
+  const shortcutRow = epgRow + 3; // after default language (epgRow + 2)
 
   const signinRef = useFocusItem('set-mdb-signin', { row: 0, col: 0 }, () => void startSignIn());
   const disconnectRef = useFocusItem('set-mdb-disconnect', { row: 0, col: 1 }, () => void disconnect());
-  const iptvRef = useFocusItem('set-iptv-refresh', { row: 4, col: 0 }, () => void doRefreshIptv());
-  const manageRef = useFocusItem('set-manage-channels', { row: 4, col: 1 }, () => push('channels'));
+  const iptvRef = useFocusItem('set-iptv-refresh', { row: 5, col: 0 }, () => void doRefreshIptv());
+  const manageRef = useFocusItem('set-manage-channels', { row: 5, col: 1 }, () => push('channels'));
   const epgRefreshRef = useFocusItem('set-epg-refresh', { row: epgRow, col: 0 }, () => void doRefreshEpg());
   const autoplayRef = useFocusItem('set-autoplay', { row: epgRow + 1, col: 0 }, () => void toggleAutoplay());
+  const langRef = useFocusItem('set-default-language', { row: epgRow + 2, col: 0 }, () => void cycleLanguage());
   const tmdbInputRef = useFocusItem('set-tmdb-input', { row: 2, col: 0 });
   const tmdbSaveRef = useFocusItem('set-tmdb-save', { row: 2, col: 1 }, () => void saveTmdbKey());
   const fanartInputRef = useFocusItem('set-fanart-input', { row: 3, col: 0 });
   const fanartSaveRef = useFocusItem('set-fanart-save', { row: 3, col: 1 }, () => void saveFanartKey());
+  const introdbInputRef = useFocusItem('set-introdb-input', { row: 4, col: 0 });
+  const introdbSaveRef = useFocusItem('set-introdb-save', { row: 4, col: 1 }, () => void saveIntroDbKey());
   const profilesRef = useFocusItem('set-profiles', { row: 1, col: 0 }, () => push('profiles'));
 
   const connected = mdb?.connected || keySet;
@@ -486,6 +512,43 @@ export function Settings() {
             <p className="muted settings-err" data-testid="set-fanart-err">{fanartErr}</p>
           ) : null}
         </section>
+
+        <section className="settings-section">
+          <h2>Skip Intros</h2>
+          <p className="muted" data-testid="set-introdb-status">
+            {introDbHas
+              ? 'TheIntroDB key configured — skip prompts run against higher rate limits'
+              : 'Skip prompts (intros / recaps / credits) work without a key — add one at theintrodb.org to lift rate limits'}
+          </p>
+          <div className="btn-row">
+            <input
+              ref={introdbInputRef}
+              className="picker-input"
+              data-testid="set-introdb-input"
+              type="text"
+              value={introDbInput}
+              placeholder="TheIntroDB API key (optional)"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => setIntroDbInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void saveIntroDbKey();
+                }
+              }}
+            />
+            <button
+              ref={introdbSaveRef}
+              className="btn"
+              data-testid="set-introdb-save"
+              disabled={introDbInput.trim().length === 0}
+              onClick={() => void saveIntroDbKey()}
+            >
+              Save key
+            </button>
+          </div>
+        </section>
         </div>
 
         <div className="settings-group">
@@ -576,6 +639,17 @@ export function Settings() {
             </button>
           </div>
           <p className="muted">When on, the next episode starts automatically after the current one ends.</p>
+          <div className="btn-row">
+            <button
+              ref={langRef}
+              className="btn"
+              data-testid="set-default-language"
+              onClick={() => void cycleLanguage()}
+            >
+              Default language: {defaultLanguage || 'Off'}
+            </button>
+          </div>
+          <p className="muted">Auto-selects a matching subtitle track when playback starts.</p>
         </section>
         </div>
 

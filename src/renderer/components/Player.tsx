@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Hls from 'hls.js';
 import { useRouter } from '@/app/router';
-import { resolveSources, scrobble, setResumePoint, setWatched, vylaSubtitles } from '@/lib/api';
+import { getSetting, introdbTimes, resolveSources, scrobble, setResumePoint, setWatched, vylaSubtitles } from '@/lib/api';
+import { matchLanguage } from '@/lib/language';
+import { findSkipSegment } from '@/lib/skip';
 import { fmtTime } from '@/lib/time';
 import { Toast } from '@/components/Toast';
 import { Icon } from '@/components/ui/Icon';
-import type { StreamSource, VylaSubtitle } from '@shared/types';
+import type { IntrodbSkipTimes, StreamSource, VylaSubtitle } from '@shared/types';
 
 export interface PlayerParams {
   sources: StreamSource[];
@@ -54,6 +56,9 @@ export function Player() {
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startedRef = useRef(false);
   const watchedMarked = useRef(false);
+  const flySelRef = useRef<HTMLButtonElement | null>(null); // highlighted flyout row (scroll-into-view)
+  const autoSubDone = useRef(false); // auto-pick the default-language subtitle once per playback
+  const skipKeyRef = useRef(''); // TheIntroDB: fetch skip times once per title/episode
 
   const [sources, setSources] = useState<StreamSource[]>(params?.sources ?? []);
   const [idx, setIdx] = useState(params?.index ?? 0);
@@ -69,6 +74,9 @@ export function Player() {
   const [subs, setSubs] = useState<VylaSubtitle[]>([]);
   const [subUrl, setSubUrl] = useState<string | null>(null); // blob URL of the active track
   const [subIdx, setSubIdx] = useState(-1); // -1 = Off
+  const [defaultLanguage, setDefaultLanguage] = useState(''); // preferred subtitle language (Settings)
+  const [skipTimes, setSkipTimes] = useState<IntrodbSkipTimes | null>(null); // TheIntroDB segments
+  const [activeSkip, setActiveSkip] = useState<{ type: keyof IntrodbSkipTimes; label: string; endSec: number } | null>(null);
   const [aspect, setAspect] = useState('default');
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,6 +182,43 @@ export function Player() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params?.tmdbId, params?.mediaType, params?.season, params?.episode]);
 
+  // Preferred subtitle language (Settings → Playback). Empty = Off.
+  useEffect(() => {
+    void getSetting('defaultLanguage').then((v) => setDefaultLanguage(v ?? ''));
+  }, []);
+
+  // TheIntroDB skip timestamps — fetched once playback has started (duration known).
+  useEffect(() => {
+    if (!started || !params || duration <= 0) return;
+    const key = `${params.mediaType}:${params.tmdbId}:${params.season ?? 0}:${params.episode ?? 0}`;
+    if (skipKeyRef.current === key) return;
+    skipKeyRef.current = key;
+    setSkipTimes(null);
+    let on = true;
+    void introdbTimes({
+      mediaType: params.mediaType,
+      tmdbId: params.tmdbId,
+      season: params.season,
+      episode: params.episode,
+      durationMs: Math.round(duration * 1000),
+    }).then((t) => {
+      if (on) setSkipTimes(t);
+    });
+    return () => {
+      on = false;
+    };
+  }, [started, duration, params?.tmdbId, params?.mediaType, params?.season, params?.episode]);
+
+  // Active skip segment: whichever intro/recap/credits/preview window holds the playhead.
+  useEffect(() => {
+    const found = skipTimes ? findSkipSegment(skipTimes, position * 1000, duration * 1000) : null;
+    setActiveSkip((cur) => {
+      if (!found) return cur === null ? cur : null;
+      if (cur && cur.type === found.type && cur.endSec === found.endSec) return cur;
+      return found;
+    });
+  }, [skipTimes, position, duration]);
+
   /** SRT → WebVTT (timestamp commas → dots; header added). */
   const srtToVtt = (srt: string): string =>
     `WEBVTT\n\n${srt.replace(/\r+/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`;
@@ -207,6 +252,17 @@ export function Player() {
     },
     [subs, showToast],
   );
+
+  // Default-language auto-select: when tracks land and nothing is showing yet,
+  // turn on the first subtitle matching the user's preferred language (once).
+  useEffect(() => {
+    if (autoSubDone.current || !defaultLanguage || subIdx !== -1 || subs.length === 0) return;
+    const match = subs.findIndex((s) => matchLanguage(defaultLanguage, s.label));
+    if (match >= 0) {
+      autoSubDone.current = true;
+      void selectSub(match);
+    }
+  }, [subs, defaultLanguage, subIdx, selectSub]);
 
   // apply the active subtitle track to the video element
   useEffect(() => {
@@ -440,6 +496,18 @@ export function Player() {
     [showOverlay],
   );
 
+  /** Jump to the end of the active skip segment (TheIntroDB prompt). */
+  const skipTo = useCallback(
+    (endSec: number) => {
+      const v = videoRef.current;
+      if (!v) return;
+      v.currentTime = Math.max(0, Math.min(v.duration || Infinity, endSec));
+      setActiveSkip(null);
+      showOverlay();
+    },
+    [showOverlay],
+  );
+
   const switchSource = useCallback(
     (nextIdx: number) => {
       if (nextIdx === idxRef.current) return;
@@ -498,6 +566,14 @@ export function Player() {
   }, [sources, idx, subs, subIdx, aspect, switchSource, selectSub]);
 
   const openSection = osdSection ? (osdSections.find((s) => s.id === osdSection) ?? null) : null;
+
+  // Keep the highlighted flyout row in view. The D-pad moves `flySel` (the
+  // global key handler swallows arrows for navigation), so when a section has
+  // more options than fit the 62vh flyout the selection would otherwise slide
+  // off-screen — scroll the selected row into view on every move.
+  useEffect(() => {
+    flySelRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [flySel, osdSection]);
 
   /** D-pad navigation: menu rows when the flyout is closed, options when open. */
   const moveOsdSel = useCallback(
@@ -603,6 +679,13 @@ export function Player() {
             return;
         }
       }
+      // TheIntroDB skip prompt is up: OK / Enter / Return / Select jumps to the segment end.
+      if (activeSkip && e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        skipTo(activeSkip.endSec);
+        return;
+      }
       switch (e.key) {
         case 'Enter':
           e.preventDefault();
@@ -661,7 +744,7 @@ export function Player() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [togglePlay, seek, showOverlay, osdOpen, moveOsdSel, pickOsd, osdBack, openOsd]);
+  }, [togglePlay, seek, showOverlay, osdOpen, moveOsdSel, pickOsd, osdBack, openOsd, activeSkip, skipTo]);
 
   useEffect(() => {
     showOverlay(); // initial 4 s visible
@@ -750,6 +833,7 @@ export function Player() {
           {openSection.options.map((opt, i) => (
             <button
               key={`${openSection.id}-${i}`}
+              ref={flySel === i ? flySelRef : undefined}
               className={`osd-option${opt.active ? ' active' : ''}${flySel === i ? ' sel' : ''}`}
               data-testid={`osd-opt-${openSection.id}`}
               onClick={() => {
@@ -763,6 +847,14 @@ export function Player() {
             </button>
           ))}
         </div>
+      ) : null}
+      {activeSkip && !osdOpen ? (
+        <button className="skip-prompt" data-testid="skip-prompt" onClick={() => skipTo(activeSkip.endSec)}>
+          {activeSkip.label}
+          <span className="skip-prompt-key" data-testid="skip-prompt-key">
+            OK
+          </span>
+        </button>
       ) : null}
       <Toast message={toast} />
     </div>

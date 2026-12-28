@@ -5,6 +5,7 @@ import type {
   DiscoverOpts,
   FynixApi,
   HomeRow,
+  IntrodbSkipTimes,
   MdbDetail,
   MdbTitle,
   ResolveOptions,
@@ -99,6 +100,14 @@ export const tmdbTrailers = (mediaType: 'movie' | 'tv', tmdbId: number) =>
   call<TrailerInfo[]>('tmdb:trailers', [], mediaType, tmdbId).catch(() => []);
 export const vylaSubtitles = (opts: ResolveOptions) =>
   call<VylaSubtitle[]>('vyla:subtitles', [], opts).catch(() => []);
+// TheIntroDB skip timestamps (intros/recaps/credits) — reads are public; the key only lifts rate limits.
+export const introdbTimes = (opts: {
+  mediaType: 'movie' | 'tv';
+  tmdbId: number;
+  season?: number;
+  episode?: number;
+  durationMs?: number;
+}) => call<IntrodbSkipTimes>('introdb:times', { intro: [], recap: [], credits: [], preview: [] }, opts);
 export interface SeasonInfo {
   number: number;
   name: string;
